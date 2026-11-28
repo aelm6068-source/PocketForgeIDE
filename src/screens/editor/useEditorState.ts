@@ -2,10 +2,11 @@
 import { useState, useRef, useCallback } from 'react';
 import type WebView from 'react-native-webview';
 import type { DiagnosticItem } from './EditorInfoModal';
+import type { EditorLanguage } from './useEditorFile';
 
 interface UseEditorStateParams {
-  initialContent: string;
-  onDirtyChange?: (isDirty: boolean) => void;
+  // بيتنادى مع كل تعديل حقيقي من المستخدم (مش عند فتح ملف)
+  onContentChange?: (fileId: string, text: string) => void;
 }
 
 export interface SearchResult {
@@ -13,30 +14,28 @@ export interface SearchResult {
   index: number;
 }
 
-export type DiagnosticsStatus = 'checking' | 'clean' | 'warning' | 'error';
+export type DiagnosticsStatus = 'checking' | 'clean' | 'notice' | 'warning' | 'error';
 
-export function useEditorState({ initialContent, onDirtyChange }: UseEditorStateParams) {
-  const [content, setContent] = useState(initialContent);
-  const [isDirty, setIsDirty] = useState(false);
+export function useEditorState({ onContentChange }: UseEditorStateParams = {}) {
   const [isReady, setIsReady] = useState(false);
   const [searchResult, setSearchResult] = useState<SearchResult>({ total: 0, index: 0 });
-  const [isWrapped, setIsWrapped] = useState(false);
   const [errors, setErrors] = useState<DiagnosticItem[]>([]);
   const [warnings, setWarnings] = useState<DiagnosticItem[]>([]);
+  const [notices, setNotices] = useState<DiagnosticItem[]>([]);
   const [diagnosticsStatus, setDiagnosticsStatus] = useState<DiagnosticsStatus>('checking');
   const webviewRef = useRef<WebView>(null);
-  const savedContentRef = useRef(initialContent);
 
-  const handleContentChanged = useCallback((newContent: string) => {
-    setContent(newContent);
-    const dirty = newContent !== savedContentRef.current;
-    setIsDirty(dirty);
-    onDirtyChange?.(dirty);
-  }, [onDirtyChange]);
-
-  const handleReady = useCallback(() => {
-    setIsReady(true);
-  }, []);
+  // الملف المعروض حاليًا في المحرر + رقم "الجلسة": أي رسالة جاية من الـ WebView
+  // برقم قديم (من ملف سابق) بتتجاهل، فمستحيل تتنسب لملف غلط
+  const tokenRef = useRef(0);
+  const docRef = useRef<{ fileId: string | null; text: string; language: EditorLanguage }>({
+    fileId: null,
+    text: '',
+    language: 'text',
+  });
+  const onChangeRef = useRef(onContentChange);
+  onChangeRef.current = onContentChange;
+  const wrapRef = useRef(false);
 
   const postToEditor = useCallback((type: string, payload: any) => {
     webviewRef.current?.postMessage(JSON.stringify({ type, payload }));
@@ -46,107 +45,91 @@ export function useEditorState({ initialContent, onDirtyChange }: UseEditorState
     try {
       const msg = JSON.parse(event.nativeEvent.data);
       if (msg.type === 'contentChanged') {
-        handleContentChanged(msg.payload);
+        const { text, token } = msg.payload || {};
+        if (token !== tokenRef.current || typeof text !== 'string') return;
+        docRef.current.text = text;
+        const id = docRef.current.fileId;
+        if (id) onChangeRef.current?.(id, text);
       } else if (msg.type === 'ready') {
-        handleReady();
+        setIsReady(true);
       } else if (msg.type === 'searchResult') {
         setSearchResult(msg.payload);
-      } else if (msg.type === 'wrapState') {
-        setIsWrapped(msg.payload);
       } else if (msg.type === 'diagnosticsChecking') {
         setDiagnosticsStatus('checking');
       } else if (msg.type === 'diagnostics') {
-        const newErrors: DiagnosticItem[] = msg.payload.errors || [];
-        const newWarnings: DiagnosticItem[] = msg.payload.warnings || [];
-        setErrors(newErrors);
-        setWarnings(newWarnings);
-        if (newErrors.length > 0) setDiagnosticsStatus('error');
-        else if (newWarnings.length > 0) setDiagnosticsStatus('warning');
-        else setDiagnosticsStatus('clean');
+        if (msg.payload?.token !== tokenRef.current) return;
+        const e: DiagnosticItem[] = msg.payload.errors || [];
+        const w: DiagnosticItem[] = msg.payload.warnings || [];
+        const n: DiagnosticItem[] = msg.payload.notices || [];
+        setErrors(e);
+        setWarnings(w);
+        setNotices(n);
+        setDiagnosticsStatus(e.length ? 'error' : w.length ? 'warning' : n.length ? 'notice' : 'clean');
       } else if (msg.type === 'error') {
         console.warn('[Editor WebView Error]', msg.payload);
       }
     } catch (e) {
       console.warn('[Editor] فشل تحليل رسالة الـ WebView', e);
     }
-  }, [handleContentChanged, handleReady]);
+  }, []);
 
-  // تحميل ملف جديد جوا المحرر (فتح ملف - مش تعديل من المستخدم)
-  // ملحوظة مهمة: هنا مبنستدعيش onDirtyChange خالص - فتح ملف مجرد عرض لمحتوى
-  // محفوظ بالفعل، مش تعديل محتاج حفظ. استدعاء onDirtyChange هنا كان بيسبب
-  // بق خطير: بيحفظ محتوى فاضي فوق المحتوى الحقيقي لحظة فتح أي ملف لأول مرة،
-  // لأن setContent مش بيتطبّق فورًا (React بيأجله)، فالكود اللي بيسمع لـ
-  // onDirtyChange كان بيقرا القيمة القديمة (الفاضية) بدل المحتوى اللي لسه بيتحمّل
-  const loadFile = useCallback((newContent: string) => {
-    savedContentRef.current = newContent;
-    setContent(newContent);
-    setIsDirty(false);
-    postToEditor('setContent', newContent);
+  // فتح ملف داخل المحرر (مش تعديل من المستخدم، فمفيش استدعاء لـ onContentChange)
+  const loadFile = useCallback((fileId: string, text: string, language: EditorLanguage) => {
+    tokenRef.current += 1;
+    docRef.current = { fileId, text, language };
+    setErrors([]);
+    setWarnings([]);
+    setNotices([]);
+    setDiagnosticsStatus('checking');
+    postToEditor('setFile', { text, language, token: tokenRef.current });
   }, [postToEditor]);
 
-  const markSaved = useCallback(() => {
-    savedContentRef.current = content;
-    setIsDirty(false);
-    onDirtyChange?.(false);
-  }, [content, onDirtyChange]);
+  // الحمولة اللي بتتبعت لأول مرة لما الصفحة تخلص تحميل
+  const getInit = useCallback(() => ({
+    content: docRef.current.text,
+    language: docRef.current.language,
+    token: tokenRef.current,
+    wrap: wrapRef.current,
+  }), []);
+
+  const setWrap = useCallback((on: boolean) => {
+    wrapRef.current = on;
+    postToEditor('setWrap', on);
+  }, [postToEditor]);
 
   const undo = useCallback(() => postToEditor('command', 'undo'), [postToEditor]);
   const redo = useCallback(() => postToEditor('command', 'redo'), [postToEditor]);
-  const cut = useCallback(() => postToEditor('command', 'cut'), [postToEditor]);
-  const copy = useCallback(() => postToEditor('command', 'copy'), [postToEditor]);
-  const paste = useCallback(() => postToEditor('command', 'paste'), [postToEditor]);
   const selectAll = useCallback(() => postToEditor('command', 'selectAll'), [postToEditor]);
 
-  const insertText = useCallback((text: string) => {
-    postToEditor('insertText', text);
-  }, [postToEditor]);
-
-  const sendKeyboardCommand = useCallback((command: string) => {
-    postToEditor('keyboardCommand', command);
-  }, [postToEditor]);
-
-  const setKeyboardLock = useCallback((useCustom: boolean) => {
-    postToEditor('setKeyboardLock', useCustom);
-  }, [postToEditor]);
+  const insertText = useCallback((text: string) => postToEditor('insertText', text), [postToEditor]);
+  const sendKeyboardCommand = useCallback((c: string) => postToEditor('keyboardCommand', c), [postToEditor]);
+  const setKeyboardLock = useCallback((useCustom: boolean) => postToEditor('setKeyboardLock', useCustom), [postToEditor]);
 
   const search = useCallback((query: string, caseSensitive: boolean = false) => {
     postToEditor('search', { query, caseSensitive });
   }, [postToEditor]);
-
   const searchNext = useCallback(() => postToEditor('searchNext', null), [postToEditor]);
   const searchPrev = useCallback(() => postToEditor('searchPrev', null), [postToEditor]);
-
   const clearSearch = useCallback(() => {
     postToEditor('clearSearch', null);
     setSearchResult({ total: 0, index: 0 });
   }, [postToEditor]);
-
-  const gotoLine = useCallback((lineNumber: number) => {
-    postToEditor('gotoLine', lineNumber);
-  }, [postToEditor]);
-
-  const toggleWrap = useCallback(() => {
-    postToEditor('toggleWrap', null);
-  }, [postToEditor]);
+  const gotoLine = useCallback((n: number) => postToEditor('gotoLine', n), [postToEditor]);
 
   return {
     webviewRef,
-    content,
-    isDirty,
     isReady,
     searchResult,
-    isWrapped,
     errors,
     warnings,
+    notices,
     diagnosticsStatus,
     handleWebViewMessage,
     loadFile,
-    markSaved,
+    getInit,
+    setWrap,
     undo,
     redo,
-    cut,
-    copy,
-    paste,
     selectAll,
     insertText,
     sendKeyboardCommand,
@@ -156,6 +139,5 @@ export function useEditorState({ initialContent, onDirtyChange }: UseEditorState
     searchPrev,
     clearSearch,
     gotoLine,
-    toggleWrap,
   };
 }

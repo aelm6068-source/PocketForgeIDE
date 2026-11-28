@@ -19,6 +19,8 @@ interface EditorToolbarProps {
   isSearchActive: boolean;
   onToggleWrap: () => void;
   isWrapped: boolean;
+  hasUnsaved: boolean;
+  onSave: () => void;
 }
 
 export default function EditorToolbar({
@@ -33,6 +35,8 @@ export default function EditorToolbar({
   isSearchActive,
   onToggleWrap,
   isWrapped,
+  hasUnsaved,
+  onSave,
 }: EditorToolbarProps) {
   const { t } = useLanguage();
   const activeFile = openFiles.find((f) => f.id === activeFileId);
@@ -63,6 +67,16 @@ export default function EditorToolbar({
               name="return-down-forward-outline"
               size={17}
               color={isWrapped ? colors.accent : colors.text}
+            />
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.iconBtn, hasUnsaved && styles.iconBtnActive]}
+            onPress={onSave}
+          >
+            <Ionicons
+              name={hasUnsaved ? 'save' : 'checkmark-done'}
+              size={17}
+              color={hasUnsaved ? colors.accent : '#4ADE9C'}
             />
           </TouchableOpacity>
           <TouchableOpacity style={styles.iconBtn} onPress={onUndo}>

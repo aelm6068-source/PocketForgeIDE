@@ -1,4 +1,5 @@
 // src/screens/editor/editorHtml.ts
+import { JSON_CHECK_SRC } from './jsonCheck';
 
 export function getEditorHtml(): string {
   return `
@@ -71,12 +72,24 @@ export function getEditorHtml(): string {
     import { closeBrackets, closeBracketsKeymap, autocompletion, completionKeymap } from 'https://esm.sh/@codemirror/autocomplete@6';
     import { indentationMarkers } from 'https://esm.sh/@replit/codemirror-indentation-markers@6';
 
+    // لغات إضافية: لو واحدة فشل تحميلها المحرر يكمّل من غيرها
+    const optional = async (url, pick) => {
+      try { const m = await import(url); return m[pick]; } catch (e) { return null; }
+    };
+    const jsonLang = await optional('https://esm.sh/@codemirror/lang-json@6', 'json');
+    const mdLang = await optional('https://esm.sh/@codemirror/lang-markdown@6', 'markdown');
+    const cssLang = await optional('https://esm.sh/@codemirror/lang-css@6', 'css');
+    const htmlLang = await optional('https://esm.sh/@codemirror/lang-html@6', 'html');
+
+    ${JSON_CHECK_SRC}
+
     let view = null;
     let keyboardLocked = true;
     let searchMatches = [];
     let searchIndex = -1;
     let isWrapped = false;
-    let currentLanguage = 'tsx'; // ts | tsx | js | jsx
+    let currentLanguage = 'tsx'; // ts | tsx | js | jsx | json | jsonc | md | css | html | text
+    let currentToken = 0;
     let diagnosticsTimer = null;
 
     const wrapCompartment = new Compartment();
@@ -105,54 +118,70 @@ export function getEditorHtml(): string {
       return Decoration.set(items);
     }
 
-    // فحص الكود الحقيقي: كل لغة بقواعدها المناسبة (TypeScript أو JavaScript)
+    // فحص الكود الحقيقي: كل نوع ملف بقواعده. الأنواع اللي مفيش لها فاحص مش بتطلع أي خطأ.
     function runDiagnostics(content) {
       post('diagnosticsChecking', null);
       if (diagnosticsTimer) clearTimeout(diagnosticsTimer);
+      const token = currentToken;
+      const lang = currentLanguage;
       diagnosticsTimer = setTimeout(() => {
+        const errors = [];
+        const warnings = [];
+        const notices = [];
         try {
-          const isJsx = currentLanguage === 'tsx' || currentLanguage === 'jsx';
-
-          const result = ts.transpileModule(content, {
-            reportDiagnostics: true,
-            compilerOptions: {
-              jsx: isJsx ? ts.JsxEmit.React : undefined,
-              target: ts.ScriptTarget.ESNext,
-              module: ts.ModuleKind.ESNext,
-              allowJs: true,
-              checkJs: false,
-            },
-          });
-
-          const errors = [];
-          const warnings = [];
-
-          (result.diagnostics || []).forEach((d, i) => {
-            const message = ts.flattenDiagnosticMessageText(d.messageText, '\\n');
-            let line = 1;
-            if (d.file && typeof d.start === 'number') {
-              const pos = d.file.getLineAndCharacterOfPosition(d.start);
-              line = pos.line + 1;
-            }
-            const item = { id: 'diag-' + i, line, message };
-            if (d.category === 1) errors.push(item);
-            else warnings.push(item);
-          });
-
-          post('diagnostics', { errors, warnings });
+          if (lang === 'json' || lang === 'jsonc') {
+            checkJson(content, lang === 'jsonc').forEach((d, i) => {
+              const item = { id: 'diag-' + i, line: d.line, col: d.col, message: d.message };
+              (d.severity === 'error' ? errors : warnings).push(item);
+            });
+          } else if (lang === 'ts' || lang === 'tsx' || lang === 'js' || lang === 'jsx') {
+            const isJsx = lang === 'tsx' || lang === 'jsx';
+            const result = ts.transpileModule(content, {
+              fileName: 'file.' + lang,
+              reportDiagnostics: true,
+              compilerOptions: {
+                jsx: isJsx ? ts.JsxEmit.React : undefined,
+                target: ts.ScriptTarget.ESNext,
+                module: ts.ModuleKind.ESNext,
+                allowJs: true,
+                checkJs: false,
+              },
+            });
+            (result.diagnostics || []).forEach((d, i) => {
+              const message = ts.flattenDiagnosticMessageText(d.messageText, '\\n');
+              let line = 1, col = 1;
+              if (d.file && typeof d.start === 'number') {
+                const pos = d.file.getLineAndCharacterOfPosition(d.start);
+                line = pos.line + 1; col = pos.character + 1;
+              }
+              const item = { id: 'diag-' + i, line, col, message };
+              if (d.category === 1) errors.push(item);
+              else warnings.push(item);
+            });
+          }
         } catch (e) {
-          post('diagnostics', { errors: [], warnings: [] });
+          // فشل الفاحص نفسه: مانعرضش أخطاء مزيفة
         }
+        post('diagnostics', { token, errors, warnings, notices });
       }, 500);
     }
 
-    function createEditor(initialContent, language) {
-      currentLanguage = language;
-      const isTsx = language === 'tsx' || language === 'jsx';
-      const isTypescript = language === 'ts' || language === 'tsx';
+    function languageExtension(language) {
+      const jsx = language === 'tsx' || language === 'jsx';
+      const typescript = language === 'ts' || language === 'tsx';
+      if (language === 'ts' || language === 'tsx' || language === 'js' || language === 'jsx') {
+        return javascript({ jsx, typescript });
+      }
+      if ((language === 'json' || language === 'jsonc') && jsonLang) return jsonLang();
+      if (language === 'md' && mdLang) return mdLang();
+      if (language === 'css' && cssLang) return cssLang();
+      if (language === 'html' && htmlLang) return htmlLang();
+      return [];
+    }
 
-      const state = EditorState.create({
-        doc: initialContent,
+    function buildState(doc, language) {
+      return EditorState.create({
+        doc,
         extensions: [
           lineNumbers(),
           foldGutter(),
@@ -162,18 +191,18 @@ export function getEditorHtml(): string {
           indentOnInput(),
           autocompletion(),
           syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
-          javascript({ jsx: isTsx, typescript: isTypescript }),
+          languageExtension(language),
           indentationMarkers({ highlightActiveBlock: true }),
           highlightActiveLine(),
           highlightActiveLineGutter(),
           oneDark,
           matchesField,
-          wrapCompartment.of([]),
+          wrapCompartment.of(isWrapped ? [EditorView.lineWrapping] : []),
           keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap, ...completionKeymap, ...foldKeymap]),
           EditorView.updateListener.of((update) => {
             if (update.docChanged) {
               const text = update.state.doc.toString();
-              post('contentChanged', text);
+              post('contentChanged', { text, token: currentToken });
               clearSearch();
               runDiagnostics(text);
             }
@@ -181,11 +210,24 @@ export function getEditorHtml(): string {
           EditorView.theme({ '&': { height: '100%' } }),
         ],
       });
+    }
 
-      view = new EditorView({ state, parent: document.getElementById('editor') });
-      applyKeyboardLock();
-      post('ready', null);
-      runDiagnostics(initialContent);
+    // فتح ملف جديد: حالة محرر جديدة بالكامل (لغة الملف + تاريخ تراجع نظيف)
+    function loadDoc(text, language, token) {
+      currentLanguage = language;
+      currentToken = token;
+      searchMatches = [];
+      searchIndex = -1;
+      const state = buildState(text, language);
+      if (!view) {
+        view = new EditorView({ state, parent: document.getElementById('editor') });
+        applyKeyboardLock();
+        post('ready', null);
+      } else {
+        view.setState(state);
+        applyKeyboardLock();
+      }
+      runDiagnostics(text);
     }
 
     function applyKeyboardLock() {
@@ -258,7 +300,21 @@ export function getEditorHtml(): string {
         const msg = JSON.parse(event.data);
 
         if (msg.type === 'init') {
-          createEditor(msg.payload.content, msg.payload.language);
+          isWrapped = !!msg.payload.wrap;
+          loadDoc(msg.payload.content, msg.payload.language, msg.payload.token);
+        }
+
+        if (msg.type === 'setFile' && view) {
+          loadDoc(msg.payload.text, msg.payload.language, msg.payload.token);
+        }
+
+        if (msg.type === 'setWrap') {
+          isWrapped = !!msg.payload;
+          if (view) {
+            view.dispatch({
+              effects: wrapCompartment.reconfigure(isWrapped ? [EditorView.lineWrapping] : []),
+            });
+          }
         }
 
         if (msg.type === 'insertText' && view) {
@@ -268,12 +324,6 @@ export function getEditorHtml(): string {
             selection: { anchor: pos + msg.payload.length },
           });
           view.focus();
-        }
-
-        if (msg.type === 'setContent' && view) {
-          view.dispatch({
-            changes: { from: 0, to: view.state.doc.length, insert: msg.payload },
-          });
         }
 
         if (msg.type === 'setKeyboardLock') {
@@ -289,14 +339,6 @@ export function getEditorHtml(): string {
             view.dispatch({ selection: { anchor: 0, head: view.state.doc.length } });
           }
           view.focus();
-        }
-
-        if (msg.type === 'toggleWrap' && view) {
-          isWrapped = !isWrapped;
-          view.dispatch({
-            effects: wrapCompartment.reconfigure(isWrapped ? [EditorView.lineWrapping] : []),
-          });
-          post('wrapState', isWrapped);
         }
 
         if (msg.type === 'keyboardCommand' && view) {

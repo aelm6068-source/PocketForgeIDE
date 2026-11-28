@@ -5,11 +5,11 @@ import { Ionicons } from '@expo/vector-icons';
 import { colors, fonts, spacing, radius } from '../../theme/colors';
 import type { InfoModalKind } from './EditorInfoModal';
 
-export type DiagnosticsStatus = 'checking' | 'clean' | 'warning' | 'error';
+export type DiagnosticsStatus = 'checking' | 'clean' | 'notice' | 'warning' | 'error';
 
 interface EditorActionBarProps {
   fileName: string;
-  language: 'TypeScript' | 'JavaScript' | 'JSON' | 'Markdown' | 'Plain Text';
+  language: string;
   status: DiagnosticsStatus;
   errorCount: number;
   warningCount: number;

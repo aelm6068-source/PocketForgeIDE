@@ -1,6 +1,6 @@
 // src/screens/editor/EditorScreen.tsx
-import React, { useEffect, useRef, useState } from 'react';
-import { View, StyleSheet, KeyboardAvoidingView, Platform } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { View, StyleSheet, KeyboardAvoidingView, Platform, AppState } from 'react-native';
 import { colors } from '../../theme/colors';
 import EditorToolbar from './EditorToolbar';
 import EditorActionBar from './EditorActionBar';
@@ -10,17 +10,23 @@ import CodingKeyboard, { type KeyboardMode } from './CodingKeyboard';
 import EditorInfoModal, { type InfoModalKind } from './EditorInfoModal';
 import { useEditorState } from './useEditorState';
 import { useEditorFile, getFileLanguage, type ProjectFile } from './useEditorFile';
+import { createSaveQueue } from './saveQueue';
+import { loadEditorPrefs, saveEditorPrefs } from './editorPrefs';
 
-function getLanguageLabel(fileName: string): 'TypeScript' | 'JavaScript' | 'JSON' | 'Markdown' | 'Plain Text' {
-  const ext = fileName.split('.').pop()?.toLowerCase() || '';
-  if (ext === 'ts' || ext === 'tsx') return 'TypeScript';
-  if (ext === 'js' || ext === 'jsx') return 'JavaScript';
-  if (ext === 'json') return 'JSON';
-  if (ext === 'md') return 'Markdown';
-  return 'Plain Text';
+function getLanguageLabel(fileName: string): string {
+  switch (getFileLanguage(fileName)) {
+    case 'ts': case 'tsx': return 'TypeScript';
+    case 'js': case 'jsx': return 'JavaScript';
+    case 'json': return 'JSON';
+    case 'jsonc': return 'JSON (comments)';
+    case 'md': return 'Markdown';
+    case 'css': return 'CSS';
+    case 'html': return 'HTML';
+    default: return 'Plain Text';
+  }
 }
 
-const AUTOSAVE_DELAY = 700;
+const SAVE_DELAY = 400;
 
 export default function EditorScreen({ route, navigation }: any) {
   const { projectId, projectName, files, initialFileId } = route.params as {
@@ -36,7 +42,31 @@ export default function EditorScreen({ route, navigation }: any) {
   const [keyboardCollapsed, setKeyboardCollapsed] = useState(false);
   const [modalKind, setModalKind] = useState<InfoModalKind>(null);
   const [searchVisible, setSearchVisible] = useState(false);
-  const autosaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [wrap, setWrapState] = useState(false);
+  const [unsavedIds, setUnsavedIds] = useState<string[]>([]);
+
+  // أحدث نسخة من دوال الملفات (عشان الطابور بيتعمل مرة واحدة)
+  const fileApiRef = useRef(editorFile);
+  fileApiRef.current = editorFile;
+
+  const queueRef = useRef<ReturnType<typeof createSaveQueue> | null>(null);
+  if (!queueRef.current) {
+    queueRef.current = createSaveQueue({
+      delay: SAVE_DELAY,
+      write: (id, content) => fileApiRef.current.persistFileContent(id, content),
+      onChange: setUnsavedIds,
+    });
+  }
+  const queue = queueRef.current;
+
+  const onContentChange = useCallback((fileId: string, text: string) => {
+    fileApiRef.current.setFileContentMemory(fileId, text);
+    queue.set(fileId, text);
+  }, [queue]);
+
+  const editorState = useEditorState({ onContentChange });
+  const stateRef = useRef(editorState);
+  stateRef.current = editorState;
 
   useEffect(() => {
     if (!hasOpenedInitial.current && initialFileId) {
@@ -47,45 +77,57 @@ export default function EditorScreen({ route, navigation }: any) {
 
   const activeFile = editorFile.activeFile;
 
-  const editorState = useEditorState({
-    initialContent: activeFile?.content ?? '',
-    onDirtyChange: (isDirty) => {
-      if (!activeFile) return;
-      editorFile.updateFileContent(activeFile.id, editorState.content, isDirty);
+  // تفضيل التفاف السطور: بيتحمّل مرة وبيفضل لحد ما المستخدم يطفيه
+  const prefsLoaded = useRef(false);
+  useEffect(() => {
+    loadEditorPrefs().then((p) => {
+      prefsLoaded.current = true;
+      setWrapState(p.wrap);
+      stateRef.current.setWrap(p.wrap);
+    });
+  }, []);
 
-      if (autosaveTimer.current) clearTimeout(autosaveTimer.current);
-      if (isDirty) {
-        autosaveTimer.current = setTimeout(() => {
-          editorState.markSaved();
-          editorFile.updateFileContent(activeFile.id, editorState.content, false);
-        }, AUTOSAVE_DELAY);
-      }
-    },
-  });
+  const handleToggleWrap = useCallback(() => {
+    const next = !wrap;
+    setWrapState(next);
+    stateRef.current.setWrap(next);
+    saveEditorPrefs({ wrap: next });
+  }, [wrap]);
 
   useEffect(() => {
     if (editorState.isReady) {
       editorState.setKeyboardLock(keyboardMode === 'custom');
+      editorState.setWrap(wrap);
     }
   }, [keyboardMode, editorState.isReady]);
 
+  // تبديل الملف: نحفظ اللي قبله فورًا، وبعدين نفتح الجديد
   const prevActiveIdRef = useRef<string | null>(null);
   useEffect(() => {
     if (activeFile && prevActiveIdRef.current !== activeFile.id) {
-      editorState.loadFile(activeFile.content);
+      queue.flush();
+      editorState.loadFile(activeFile.id, activeFile.content, getFileLanguage(activeFile.name));
       prevActiveIdRef.current = activeFile.id;
       setSearchVisible(false);
       editorState.clearSearch();
     }
-  }, [activeFile, editorState]);
+  }, [activeFile, editorState, queue]);
 
+  // حفظ فوري عند الخروج من الشاشة أو لما التطبيق يروح للخلفية
   useEffect(() => {
+    const sub = AppState.addEventListener('change', (st) => {
+      if (st !== 'active') queue.flush();
+    });
+    const unsubNav = navigation.addListener?.('beforeRemove', () => queue.flush());
     return () => {
-      if (autosaveTimer.current) clearTimeout(autosaveTimer.current);
+      sub.remove();
+      if (typeof unsubNav === 'function') unsubNav();
+      queue.dispose();
     };
-  }, []);
+  }, [navigation, queue]);
 
   const handleBack = () => {
+    queue.flush();
     navigation.goBack();
   };
 
@@ -97,9 +139,11 @@ export default function EditorScreen({ route, navigation }: any) {
     });
   };
 
-  const dirtyFiles = editorFile.openFiles
-    .filter((f) => f.isDirty)
-    .map((f) => ({ id: f.id, name: f.name }));
+  const openFilesView = useMemo(
+    () => editorFile.openFiles.map((f) => ({ ...f, isDirty: unsavedIds.includes(f.id) })),
+    [editorFile.openFiles, unsavedIds]
+  );
+  const dirtyFiles = openFilesView.filter((f) => f.isDirty).map((f) => ({ id: f.id, name: f.name }));
 
   if (!activeFile) {
     return <View style={styles.container} />;
@@ -111,10 +155,11 @@ export default function EditorScreen({ route, navigation }: any) {
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <EditorToolbar
-        openFiles={editorFile.openFiles}
+        openFiles={openFilesView}
         activeFileId={editorFile.activeFileId}
         onSelectFile={editorFile.setActiveFile}
         onCloseFile={(fileId) => {
+          queue.flush(fileId);
           editorFile.closeFile(fileId);
           if (editorFile.openFiles.length <= 1) {
             navigation.goBack();
@@ -125,8 +170,10 @@ export default function EditorScreen({ route, navigation }: any) {
         onRedo={editorState.redo}
         onToggleSearch={handleToggleSearch}
         isSearchActive={searchVisible}
-        onToggleWrap={editorState.toggleWrap}
-        isWrapped={editorState.isWrapped}
+        onToggleWrap={handleToggleWrap}
+        isWrapped={wrap}
+        hasUnsaved={unsavedIds.length > 0}
+        onSave={() => queue.flush()}
       />
 
       <EditorSearchBar
@@ -151,9 +198,7 @@ export default function EditorScreen({ route, navigation }: any) {
 
       <EditorWebView
         webviewRef={editorState.webviewRef}
-        initialContent={activeFile.content}
-        language={getFileLanguage(activeFile.name)}
-        isReady={editorState.isReady}
+        getInit={editorState.getInit}
         onMessage={editorState.handleWebViewMessage}
       />
 
