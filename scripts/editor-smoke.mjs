@@ -1,0 +1,107 @@
+// scripts/editor-smoke.mjs
+// اختبار دخان للمحرر في Chromium حقيقي: لازم يشتغل بدون أي طلب شبكة.
+// التشغيل (بعد npm run build:editor):
+//   npm i --no-save playwright && npx playwright install chromium && node scripts/editor-smoke.mjs
+import { build } from 'esbuild';
+import { chromium } from 'playwright';
+import path from 'node:path';
+import os from 'node:os';
+import fs from 'node:fs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pf-editor-'));
+const outFile = path.join(tmp, 'editorHtml.mjs');
+await build({
+  entryPoints: [path.join(root, 'src/screens/editor/editorHtml.ts')],
+  bundle: true, format: 'esm', platform: 'node', outfile: outFile, logLevel: 'error',
+});
+const { getEditorHtml } = await import(pathToFileURL(outFile).href);
+const html = getEditorHtml();
+if (html.includes('Editor bundle is missing')) {
+  console.error('FAIL: editorAssets.generated.ts لم يُبنَ (شغّل npm run build:editor)');
+  process.exit(1);
+}
+
+const failures = [];
+const check = (name, cond, extra = '') => {
+  console.log((cond ? 'PASS ' : 'FAIL ') + name + (cond ? '' : ' ' + extra));
+  if (!cond) failures.push(name);
+};
+
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 400, height: 700 } });
+const netRequests = [];
+await page.route('**/*', (route) => {
+  const u = route.request().url();
+  if (u.startsWith('http://') || u.startsWith('https://')) {
+    netRequests.push(u);
+    return route.abort();
+  }
+  return route.continue();
+});
+await page.goto('about:blank');
+// الجسر المزيف: لازم يتعرّف قبل setContent (الـ window بيفضل نفسه بعد setContent)
+await page.evaluate(() => {
+  window.__msgs = [];
+  window.ReactNativeWebView = { postMessage: (m) => window.__msgs.push(JSON.parse(m)) };
+});
+const pageErrors = [];
+page.on('pageerror', (e) => pageErrors.push(String(e)));
+
+const send = (type, payload) =>
+  page.evaluate(([t, p]) => window.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ type: t, payload: p }) })), [type, payload]);
+const waitMsg = (pred, ms = 8000) =>
+  page.waitForFunction((src) => window.__msgs.some(new Function('m', 'return (' + src + ')(m)')), pred.toString(), { timeout: ms });
+const msgs = () => page.evaluate(() => window.__msgs);
+
+await page.setContent(html, { waitUntil: 'load' });
+await waitMsg((m) => m.type === 'booted');
+await send('init', { content: 'const a: number = ;\n', language: 'ts', token: 1, wrap: true });
+await waitMsg((m) => m.type === 'ready');
+check('editor mounted (.cm-content)', (await page.locator('.cm-content').count()) === 1);
+check('wrap applied from init', (await page.locator('.cm-lineWrapping').count()) === 1);
+await waitMsg((m) => m.type === 'diagnostics' && m.payload.token === 1);
+let d = (await msgs()).filter((m) => m.type === 'diagnostics').pop().payload;
+check('ts: real syntax error reported', d.errors.length >= 1, JSON.stringify(d));
+
+await send('setFile', { text: '{\n "a": 1,\n}', language: 'json', token: 2 });
+await waitMsg((m) => m.type === 'diagnostics' && m.payload.token === 2);
+d = (await msgs()).filter((m) => m.type === 'diagnostics').pop().payload;
+check('json: trailing comma error on line 3', d.errors.length === 1 && d.errors[0].line === 3, JSON.stringify(d));
+
+await send('setFile', { text: '{"a":1}', language: 'json', token: 3 });
+await waitMsg((m) => m.type === 'diagnostics' && m.payload.token === 3);
+d = (await msgs()).filter((m) => m.type === 'diagnostics').pop().payload;
+check('json: valid file has no errors', d.errors.length === 0 && d.warnings.length === 0, JSON.stringify(d));
+
+await send('setFile', { text: 'export default function A() { return <div/>; }', language: 'tsx', token: 4 });
+await waitMsg((m) => m.type === 'diagnostics' && m.payload.token === 4);
+d = (await msgs()).filter((m) => m.type === 'diagnostics').pop().payload;
+check('tsx: valid file has no errors', d.errors.length === 0, JSON.stringify(d));
+
+await send('setFile', { text: 'h1 { color: red }', language: 'css', token: 5 });
+await waitMsg((m) => m.type === 'diagnostics' && m.payload.token === 5);
+d = (await msgs()).filter((m) => m.type === 'diagnostics').pop().payload;
+check('css: no fake errors', d.errors.length === 0 && d.warnings.length === 0, JSON.stringify(d));
+
+await send('insertText', 'XYZ');
+await waitMsg((m) => m.type === 'contentChanged' && m.payload.token === 5);
+const cc = (await msgs()).filter((m) => m.type === 'contentChanged').pop().payload;
+check('typing reports contentChanged with the current token', cc.token === 5 && cc.text.includes('XYZ'), JSON.stringify(cc));
+
+await send('setWrap', false);
+check('wrap can be turned off', (await page.locator('.cm-lineWrapping').count()) === 0);
+
+check('no network requests at all (offline)', netRequests.length === 0, netRequests.join(', '));
+check('no page errors', pageErrors.length === 0, pageErrors.join(' | '));
+const errMsgs = (await msgs()).filter((m) => m.type === 'error');
+check('no error messages posted to the app', errMsgs.length === 0, JSON.stringify(errMsgs));
+
+await browser.close();
+fs.rmSync(tmp, { recursive: true, force: true });
+if (failures.length) {
+  console.error('\nFAILED: ' + failures.join(', '));
+  process.exit(1);
+}
+console.log('\nAll editor smoke checks passed.');
