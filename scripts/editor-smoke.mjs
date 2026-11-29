@@ -64,6 +64,7 @@ check('wrap applied from init', (await page.locator('.cm-lineWrapping').count())
 await waitMsg((m) => m.type === 'diagnostics' && m.payload.token === 1);
 let d = (await msgs()).filter((m) => m.type === 'diagnostics').pop().payload;
 check('ts: real syntax error reported', d.errors.length >= 1, JSON.stringify(d));
+check('squiggle: red wavy class on the error', (await page.locator('.pf-err').count()) >= 1);
 
 // ملفات ts/js/tsx/jsx سليمة لازم تطلع صفر أخطاء (كان بيظهر خطأ كاذب عن --jsx)
 let tk = 100;
@@ -79,6 +80,20 @@ for (const [lang, code] of [
   const dd = (await msgs()).filter((m) => m.type === 'diagnostics' && m.payload.token === tk).pop().payload;
   check(lang + ': valid file has zero errors', dd.errors.length === 0 && dd.warnings.length === 0, JSON.stringify(dd));
 }
+
+// تحذيرات وتنبيهات حقيقية + خطوط التسطير
+await send('setFile', {
+  text: "import { zzz } from 'x';\nconsole.log(1);\nvar a = 1;\nexport const b = a == 2;\n",
+  language: 'ts', token: 200,
+});
+await waitMsg((m) => m.type === 'diagnostics' && m.payload.token === 200);
+const wd = (await msgs()).filter((m) => m.type === 'diagnostics' && m.payload.token === 200).pop().payload;
+check('warning: unused import found', wd.warnings.some((w) => w.code === 'unusedImport' && w.args.name === 'zzz'), JSON.stringify(wd));
+check('notices: console.log / var / ==', ['consoleLog', 'varKeyword', 'looseEquality'].every((c) => wd.notices.some((n) => n.code === c)), JSON.stringify(wd));
+check('no errors for that file', wd.errors.length === 0, JSON.stringify(wd));
+check('squiggle: yellow class for warnings', (await page.locator('.pf-warn').count()) >= 1);
+check('squiggle: white class for notices', (await page.locator('.pf-note').count()) >= 1);
+check('squiggle: no red class when no errors', (await page.locator('.pf-err').count()) === 0);
 
 await send('setFile', { text: '{\n "a": 1,\n}', language: 'json', token: 2 });
 await waitMsg((m) => m.type === 'diagnostics' && m.payload.token === 2);

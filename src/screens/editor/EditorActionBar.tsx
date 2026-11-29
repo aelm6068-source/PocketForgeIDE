@@ -13,6 +13,7 @@ interface EditorActionBarProps {
   status: DiagnosticsStatus;
   errorCount: number;
   warningCount: number;
+  noticeCount: number;
   dirtyFilesCount: number;
   onOpenModal: (kind: InfoModalKind) => void;
 }
@@ -23,16 +24,28 @@ export default function EditorActionBar({
   status,
   errorCount,
   warningCount,
+  noticeCount,
   dirtyFilesCount,
   onOpenModal,
 }: EditorActionBarProps) {
-  const checkColor = status === 'checking' ? colors.textMuted : '#4ADE9C';
+  const checkColor =
+    status === 'checking' ? colors.textMuted
+    : status === 'error' ? '#F25C5C'
+    : status === 'warning' ? '#F2B84C'
+    : status === 'notice' ? '#FFFFFF'
+    : '#4ADE9C';
+  const checkIcon =
+    status === 'checking' ? 'sync-outline'
+    : status === 'error' ? 'close-circle'
+    : status === 'warning' ? 'warning'
+    : status === 'notice' ? 'information-circle'
+    : 'checkmark-circle';
 
   return (
     <View style={styles.container}>
       <View style={styles.left}>
         <Ionicons
-          name={status === 'checking' ? 'sync-outline' : 'checkmark-circle'}
+          name={checkIcon as any}
           size={15}
           color={checkColor}
         />
@@ -58,6 +71,15 @@ export default function EditorActionBar({
         >
           <Ionicons name="warning" size={13} color="#F2B84C" />
           <Text style={[styles.badgeText, { color: '#F2B84C' }]}>{warningCount}</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.badge}
+          onPress={() => onOpenModal('notices')}
+          activeOpacity={0.7}
+        >
+          <Ionicons name="information-circle" size={14} color="#FFFFFF" />
+          <Text style={[styles.badgeText, { color: '#FFFFFF' }]}>{noticeCount}</Text>
         </TouchableOpacity>
 
         {dirtyFilesCount > 0 && (

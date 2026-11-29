@@ -20,6 +20,7 @@ import {
 import { closeBrackets, closeBracketsKeymap, autocompletion, completionKeymap } from '@codemirror/autocomplete';
 import { indentationMarkers } from '@replit/codemirror-indentation-markers';
 import { JSON_CHECK_SRC } from '../src/screens/editor/jsonCheck.ts';
+import { lint } from './lint.js';
 
 const checkJson = new Function(JSON_CHECK_SRC + '; return checkJson;')();
 
@@ -78,55 +79,81 @@ function buildDecorations(matches, activeIdx) {
   return Decoration.set(items);
 }
 
-// فحص الكود الحقيقي: كل نوع ملف بقواعده. الأنواع اللي مفيش لها فاحص مش بتطلع أي خطأ.
+// ---- خطوط التسطير: أحمر متموّج للأخطاء، أصفر مستقيم للتحذيرات، أبيض مستقيم للتنبيهات ----
+const setDiag = StateEffect.define();
+const diagField = StateField.define({
+  create() { return Decoration.none; },
+  update(deco, tr) {
+    for (const effect of tr.effects) {
+      if (effect.is(setDiag)) return effect.value;
+    }
+    return deco.map(tr.changes);
+  },
+  provide: (f) => EditorView.decorations.from(f),
+});
+
+const SEVERITY_CLASS = { error: 'pf-err', warning: 'pf-warn', notice: 'pf-note' };
+const SEVERITY_ORDER = { error: 0, warning: 1, notice: 2 };
+
+function offsetOf(doc, line, col) {
+  const ln = Math.max(1, Math.min(doc.lines, line));
+  const info = doc.line(ln);
+  return Math.min(info.to, info.from + Math.max(0, col - 1));
+}
+
+function buildDiagDecorations(doc, items) {
+  const ranges = [];
+  // الأخطر آخر عشان يتعرض فوق لو فيه تداخل
+  const sorted = items.slice().sort((a, b) => SEVERITY_ORDER[b.severity] - SEVERITY_ORDER[a.severity]);
+  for (const it of sorted) {
+    let from = offsetOf(doc, it.line, it.col);
+    let to = offsetOf(doc, it.endLine || it.line, it.endCol || it.col + 1);
+    if (to <= from) {
+      // بنهاية السطر: نسطّر آخر حرف قبلها، وغير كده حرف واحد
+      if (from >= doc.length || doc.sliceString(from, from + 1) === '\n') from = Math.max(0, from - 1);
+      to = Math.min(doc.length, from + 1);
+    }
+    if (to <= from) continue;
+    ranges.push(Decoration.mark({ class: SEVERITY_CLASS[it.severity] }).range(from, to));
+  }
+  return Decoration.set(ranges, true);
+}
+
+function postDiagnostics(token, items, content) {
+  const errors = [], warnings = [], notices = [];
+  items.forEach((it, i) => {
+    const item = { id: 'd' + i, code: it.code, line: it.line, col: it.col };
+    if (it.args) item.args = it.args;
+    if (it.message) item.message = it.message;
+    (it.severity === 'error' ? errors : it.severity === 'warning' ? warnings : notices).push(item);
+  });
+  // نرسم التسطير بس لو النص ما اتغيرش من وقت الفحص
+  if (view && token === currentToken && view.state.doc.toString() === content) {
+    view.dispatch({ effects: setDiag.of(buildDiagDecorations(view.state.doc, items)) });
+  }
+  post('diagnostics', { token, errors, warnings, notices });
+}
+
+// فحص الكود الحقيقي: كل نوع ملف بقواعده. الأنواع اللي مفيش لها فاحص مش بتطلع أي شيء.
 function runDiagnostics(content) {
   post('diagnosticsChecking', null);
   if (diagnosticsTimer) clearTimeout(diagnosticsTimer);
   const token = currentToken;
   const lang = currentLanguage;
   diagnosticsTimer = setTimeout(() => {
-    const errors = [];
-    const warnings = [];
-    const notices = [];
+    let items = [];
     try {
       if (lang === 'json' || lang === 'jsonc') {
-        checkJson(content, lang === 'jsonc').forEach((d, i) => {
-          const item = { id: 'diag-' + i, line: d.line, col: d.col, message: d.message };
-          (d.severity === 'error' ? errors : warnings).push(item);
-        });
+        items = checkJson(content, lang === 'jsonc').map((d) => ({
+          severity: d.severity, code: 'json', line: d.line, col: d.col, endLine: d.line, endCol: d.col + 1, message: d.message,
+        }));
       } else if ((lang === 'ts' || lang === 'tsx' || lang === 'js' || lang === 'jsx') && ensureTs()) {
-        const ts = window.ts;
-        const isJsx = lang === 'tsx' || lang === 'jsx';
-        // مهم: مفتاح jsx لازم ما يتبعتش خالص لو الملف مش JSX (قيمة undefined بتطلع خطأ كاذب)
-        const compilerOptions = {
-          target: ts.ScriptTarget.ESNext,
-          module: ts.ModuleKind.ESNext,
-          allowJs: true,
-          checkJs: false,
-        };
-        if (isJsx) compilerOptions.jsx = ts.JsxEmit.React;
-        const result = ts.transpileModule(content, {
-          fileName: 'file.' + lang,
-          reportDiagnostics: true,
-          compilerOptions,
-        });
-        // أخطاء الإعدادات (من غير ملف) مش أخطاء في كود المستخدم
-        (result.diagnostics || []).filter((d) => d.file).forEach((d, i) => {
-          const message = ts.flattenDiagnosticMessageText(d.messageText, '\n');
-          let line = 1, col = 1;
-          if (d.file && typeof d.start === 'number') {
-            const pos = d.file.getLineAndCharacterOfPosition(d.start);
-            line = pos.line + 1; col = pos.character + 1;
-          }
-          const item = { id: 'diag-' + i, line, col, message };
-          if (d.category === 1) errors.push(item);
-          else warnings.push(item);
-        });
+        items = lint(window.ts, content, lang);
       }
     } catch (e) {
-      // فشل الفاحص نفسه: مانعرضش أخطاء مزيفة
+      items = []; // فشل الفاحص نفسه: مانعرضش أخطاء مزيفة
     }
-    post('diagnostics', { token, errors, warnings, notices });
+    postDiagnostics(token, items, content);
   }, 500);
 }
 
@@ -159,6 +186,7 @@ function buildState(doc, language) {
       highlightActiveLineGutter(),
       oneDark,
       matchesField,
+      diagField,
       wrapCompartment.of(isWrapped ? [EditorView.lineWrapping] : []),
       keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap, ...completionKeymap, ...foldKeymap]),
       EditorView.updateListener.of((update) => {

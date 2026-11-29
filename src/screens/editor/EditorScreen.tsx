@@ -192,6 +192,7 @@ export default function EditorScreen({ route, navigation }: any) {
         status={editorState.diagnosticsStatus}
         errorCount={editorState.errors.length}
         warningCount={editorState.warnings.length}
+        noticeCount={editorState.notices.length}
         dirtyFilesCount={dirtyFiles.length}
         onOpenModal={setModalKind}
       />
@@ -215,9 +216,11 @@ export default function EditorScreen({ route, navigation }: any) {
         kind={modalKind}
         errors={editorState.errors}
         warnings={editorState.warnings}
+        notices={editorState.notices}
         dirtyFiles={dirtyFiles}
         onClose={() => setModalKind(null)}
         onSelectDirtyFile={(fileId) => editorFile.setActiveFile(fileId)}
+        onGotoLine={editorState.gotoLine}
       />
     </KeyboardAvoidingView>
   );

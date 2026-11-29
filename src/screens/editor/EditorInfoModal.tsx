@@ -6,11 +6,30 @@ import { colors, fonts, spacing, radius } from '../../theme/colors';
 import { FileIconBadge } from '../../theme/fileIcons';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { TranslationKey } from '../../i18n/translations';
+import { translate } from '../../i18n/translate';
 
 export interface DiagnosticItem {
   id: string;
   line: number;
-  message: string;
+  col?: number;
+  // كود القاعدة (مثلًا unusedImport) - بنترجمه محليًا. لو مفيش ترجمة بنعرض message كما هو
+  code?: string;
+  args?: Record<string, string | number>;
+  message?: string;
+}
+
+// يبني رسالة + سبب للعنصر حسب لغة التطبيق
+export function describeDiagnostic(item: DiagnosticItem): { message: string; reason: string | null } {
+  if (item.code) {
+    const key = ('lint_' + item.code) as TranslationKey;
+    const text = translate(key, item.args);
+    if (text !== key) {
+      const whyKey = ('lint_' + item.code + '_why') as TranslationKey;
+      const why = translate(whyKey, item.args);
+      return { message: text, reason: why !== whyKey ? why : null };
+    }
+  }
+  return { message: item.message ?? '', reason: null };
 }
 
 export interface DirtyFileItem {
@@ -18,15 +37,17 @@ export interface DirtyFileItem {
   name: string;
 }
 
-export type InfoModalKind = 'errors' | 'warnings' | 'dirtyFiles' | null;
+export type InfoModalKind = 'errors' | 'warnings' | 'notices' | 'dirtyFiles' | null;
 
 interface EditorInfoModalProps {
   kind: InfoModalKind;
   errors: DiagnosticItem[];
   warnings: DiagnosticItem[];
+  notices: DiagnosticItem[];
   dirtyFiles: DirtyFileItem[];
   onClose: () => void;
   onSelectDirtyFile: (fileId: string) => void;
+  onGotoLine: (line: number) => void;
 }
 
 function getModalConfig(kind: InfoModalKind, t: (key: TranslationKey) => string) {
@@ -35,6 +56,8 @@ function getModalConfig(kind: InfoModalKind, t: (key: TranslationKey) => string)
       return { title: t('editor_modal_errors_title'), icon: 'close-circle' as const, color: '#F25C5C' };
     case 'warnings':
       return { title: t('editor_modal_warnings_title'), icon: 'warning' as const, color: '#F2B84C' };
+    case 'notices':
+      return { title: t('editor_modal_notices_title'), icon: 'information-circle' as const, color: '#FFFFFF' };
     case 'dirtyFiles':
       return { title: t('editor_modal_dirty_title'), icon: 'ellipse' as const, color: colors.accent };
     default:
@@ -46,16 +69,18 @@ export default function EditorInfoModal({
   kind,
   errors,
   warnings,
+  notices,
   dirtyFiles,
   onClose,
   onSelectDirtyFile,
+  onGotoLine,
 }: EditorInfoModalProps) {
   const { t } = useLanguage();
 
   if (!kind) return null;
 
   const config = getModalConfig(kind, t);
-  const diagnostics = kind === 'errors' ? errors : kind === 'warnings' ? warnings : [];
+  const diagnostics = kind === 'errors' ? errors : kind === 'warnings' ? warnings : kind === 'notices' ? notices : [];
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
@@ -96,20 +121,41 @@ export default function EditorInfoModal({
             )
           ) : diagnostics.length === 0 ? (
             <Text style={styles.emptyText}>
-              {kind === 'errors' ? t('editor_modal_errors_empty') : t('editor_modal_warnings_empty')}
+              {kind === 'errors'
+                ? t('editor_modal_errors_empty')
+                : kind === 'warnings'
+                ? t('editor_modal_warnings_empty')
+                : t('editor_modal_notices_empty')}
             </Text>
           ) : (
             <FlatList
               data={diagnostics}
               keyExtractor={(item) => item.id}
-              renderItem={({ item }) => (
-                <View style={styles.row}>
-                  <Text style={[styles.lineTag, { color: config.color }]}>
-                    {t('editor_modal_line_prefix')} {item.line}
-                  </Text>
-                  <Text style={styles.rowText} numberOfLines={2}>{item.message}</Text>
-                </View>
-              )}
+              renderItem={({ item }) => {
+                const d = describeDiagnostic(item);
+                return (
+                  <TouchableOpacity
+                    style={styles.row}
+                    activeOpacity={0.7}
+                    onPress={() => {
+                      onGotoLine(item.line);
+                      onClose();
+                    }}
+                  >
+                    <Text style={[styles.lineTag, { color: config.color }]}>
+                      {t('editor_modal_line_prefix')} {item.line}
+                    </Text>
+                    <View style={styles.rowBody}>
+                      <Text style={styles.rowText}>{d.message}</Text>
+                      {d.reason ? (
+                        <Text style={styles.reasonText}>
+                          {t('editor_modal_reason')}: {d.reason}
+                        </Text>
+                      ) : null}
+                    </View>
+                  </TouchableOpacity>
+                );
+              }}
             />
           )}
         </TouchableOpacity>
@@ -160,12 +206,22 @@ const styles = StyleSheet.create({
   },
   row: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     gap: 10,
     paddingHorizontal: spacing.md,
     paddingVertical: 12,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
+  },
+  rowBody: {
+    flex: 1,
+    gap: 4,
+  },
+  reasonText: {
+    color: colors.textMuted,
+    fontFamily: fonts.ui,
+    fontSize: 12,
+    lineHeight: 18,
   },
   rowText: {
     flex: 1,

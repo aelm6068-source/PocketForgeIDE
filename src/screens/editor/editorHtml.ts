@@ -23,6 +23,10 @@ const STYLE = `
     }
     .search-match { background: rgba(107, 92, 246, 0.35); }
     .search-match-active { background: rgba(107, 92, 246, 0.7); }
+    /* أحمر متموّج = خطأ، أصفر مستقيم = تحذير، أبيض مستقيم = تنبيه */
+    .pf-err { text-decoration: underline wavy #F25C5C; text-decoration-thickness: 1.5px; text-underline-offset: 3px; }
+    .pf-warn { text-decoration: underline solid #F2B84C; text-decoration-thickness: 1.5px; text-underline-offset: 3px; }
+    .pf-note { text-decoration: underline solid #FFFFFF; text-decoration-thickness: 1px; text-underline-offset: 3px; }
 `;
 
 // يلتقط الرسائل بدري (قبل ما سكريبت المحرر يشتغل) ويحفظها في طابور
