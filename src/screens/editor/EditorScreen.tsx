@@ -11,7 +11,11 @@ import EditorInfoModal, { type InfoModalKind } from './EditorInfoModal';
 import { useEditorState } from './useEditorState';
 import { useEditorFile, getFileLanguage, type ProjectFile } from './useEditorFile';
 import { createSaveQueue } from './saveQueue';
-import { loadEditorPrefs, saveEditorPrefs } from './editorPrefs';
+import { loadEditorPrefs, updateEditorPrefs } from './editorPrefs';
+import NativeKeyToolbar from './NativeKeyToolbar';
+import EditorFilePicker from './EditorFilePicker';
+import { useKeyboardLift } from './useKeyboardLift';
+import { pushRecent } from './editorPickerCore';
 
 function getLanguageLabel(fileName: string): string {
   switch (getFileLanguage(fileName)) {
@@ -44,6 +48,9 @@ export default function EditorScreen({ route, navigation }: any) {
   const [searchVisible, setSearchVisible] = useState(false);
   const [wrap, setWrapState] = useState(false);
   const [unsavedIds, setUnsavedIds] = useState<string[]>([]);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [recentIds, setRecentIds] = useState<string[]>([]);
+  const barRef = useRef<View>(null);
 
   // أحدث نسخة من دوال الملفات (عشان الطابور بيتعمل مرة واحدة)
   const fileApiRef = useRef(editorFile);
@@ -84,6 +91,7 @@ export default function EditorScreen({ route, navigation }: any) {
       prefsLoaded.current = true;
       setWrapState(p.wrap);
       stateRef.current.setWrap(p.wrap);
+      setKeyboardMode(p.keyboard);
     });
   }, []);
 
@@ -91,8 +99,29 @@ export default function EditorScreen({ route, navigation }: any) {
     const next = !wrap;
     setWrapState(next);
     stateRef.current.setWrap(next);
-    saveEditorPrefs({ wrap: next });
+    updateEditorPrefs({ wrap: next });
   }, [wrap]);
+
+  const handleToggleKeyboard = useCallback(() => {
+    const next: KeyboardMode = keyboardMode === 'custom' ? 'native' : 'custom';
+    setKeyboardMode(next);
+    updateEditorPrefs({ keyboard: next });
+  }, [keyboardMode]);
+
+  const lift = useKeyboardLift(keyboardMode === 'native', barRef);
+
+  // الملفات الأحدث استخدامًا (لقائمة فتح ملف)
+  useEffect(() => {
+    if (editorFile.activeFileId) setRecentIds((r) => pushRecent(r, editorFile.activeFileId as string));
+  }, [editorFile.activeFileId]);
+
+  const handlePickFile = useCallback(
+    async (fileId: string) => {
+      setPickerOpen(false);
+      await fileApiRef.current.openFile(fileId);
+    },
+    []
+  );
 
   useEffect(() => {
     if (editorState.isReady) {
@@ -151,7 +180,7 @@ export default function EditorScreen({ route, navigation }: any) {
 
   return (
     <KeyboardAvoidingView
-      style={styles.container}
+      style={[styles.container, { paddingBottom: lift }]}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <EditorToolbar
@@ -174,6 +203,7 @@ export default function EditorScreen({ route, navigation }: any) {
         isWrapped={wrap}
         hasUnsaved={unsavedIds.length > 0}
         onSave={() => queue.flush()}
+        onOpenPicker={() => setPickerOpen(true)}
       />
 
       <EditorSearchBar
@@ -203,13 +233,32 @@ export default function EditorScreen({ route, navigation }: any) {
         onMessage={editorState.handleWebViewMessage}
       />
 
-      <CodingKeyboard
-        mode={keyboardMode}
-        collapsed={keyboardCollapsed}
-        onToggleMode={() => setKeyboardMode((m) => (m === 'custom' ? 'native' : 'custom'))}
-        onToggleCollapsed={() => setKeyboardCollapsed((c) => !c)}
-        onInsertText={editorState.insertText}
-        onCommand={editorState.sendKeyboardCommand}
+      {keyboardMode === 'custom' ? (
+        <CodingKeyboard
+          mode={keyboardMode}
+          collapsed={keyboardCollapsed}
+          onToggleMode={handleToggleKeyboard}
+          onToggleCollapsed={() => setKeyboardCollapsed((c) => !c)}
+          onInsertText={editorState.insertText}
+          onCommand={editorState.sendKeyboardCommand}
+        />
+      ) : (
+        <NativeKeyToolbar
+          barRef={barRef}
+          onInsertText={editorState.insertText}
+          onInsertPair={editorState.insertPair}
+          onCommand={editorState.sendKeyboardCommand}
+          onSwitchToCustom={handleToggleKeyboard}
+        />
+      )}
+
+      <EditorFilePicker
+        visible={pickerOpen}
+        projectFiles={editorFile.projectFiles}
+        openIds={editorFile.openFiles.map((f) => f.id)}
+        recentIds={recentIds}
+        onPick={handlePickFile}
+        onClose={() => setPickerOpen(false)}
       />
 
       <EditorInfoModal

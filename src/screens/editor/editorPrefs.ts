@@ -12,9 +12,11 @@ export async function loadEditorPrefs(): Promise<EditorPrefs> {
   }
 }
 
-export async function saveEditorPrefs(p: EditorPrefs): Promise<void> {
+// يدمج التعديل مع المحفوظ (عشان تغيير الالتفاف مايمسحش اختيار الكيبورد والعكس)
+export async function updateEditorPrefs(patch: Partial<EditorPrefs>): Promise<void> {
   try {
-    await AsyncStorage.setItem(PREFS_KEY, JSON.stringify(p));
+    const current = await loadEditorPrefs();
+    await AsyncStorage.setItem(PREFS_KEY, JSON.stringify({ ...current, ...patch }));
   } catch {
     // ignore
   }

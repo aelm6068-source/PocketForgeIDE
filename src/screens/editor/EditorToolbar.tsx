@@ -21,6 +21,7 @@ interface EditorToolbarProps {
   isWrapped: boolean;
   hasUnsaved: boolean;
   onSave: () => void;
+  onOpenPicker: () => void;
 }
 
 export default function EditorToolbar({
@@ -37,6 +38,7 @@ export default function EditorToolbar({
   isWrapped,
   hasUnsaved,
   onSave,
+  onOpenPicker,
 }: EditorToolbarProps) {
   const { t } = useLanguage();
   const activeFile = openFiles.find((f) => f.id === activeFileId);
@@ -89,6 +91,10 @@ export default function EditorToolbar({
       </View>
 
       {openFiles.length > 0 && (
+        <View style={styles.tabsWrap}>
+        <TouchableOpacity style={styles.addTabBtn} onPress={onOpenPicker} activeOpacity={0.7}>
+          <Ionicons name="add" size={20} color={colors.accent} />
+        </TouchableOpacity>
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -122,6 +128,7 @@ export default function EditorToolbar({
             );
           })}
         </ScrollView>
+        </View>
       )}
     </View>
   );
@@ -162,14 +169,31 @@ const styles = StyleSheet.create({
     fontSize: 15,
     textAlign: 'center',
   },
-  tabsRow: {
+  tabsWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
+    paddingBottom: 8,
+    paddingLeft: spacing.md,
+    gap: 6,
+  },
+  addTabBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tabsRow: {
+    flex: 1,
   },
   tabsContent: {
-    paddingHorizontal: spacing.md,
+    paddingRight: spacing.md,
     gap: 6,
-    paddingBottom: 8,
   },
   tab: {
     flexDirection: 'row',

@@ -120,6 +120,19 @@ await waitMsg((m) => m.type === 'contentChanged' && m.payload.token === 5);
 const cc = (await msgs()).filter((m) => m.type === 'contentChanged').pop().payload;
 check('typing reports contentChanged with the current token', cc.token === 5 && cc.text.includes('XYZ'), JSON.stringify(cc));
 
+// أزرار شريط الرموز: القوسين بيتحطوا والمؤشر بينهم
+await send('setFile', { text: 'x', language: 'ts', token: 300 });
+await page.evaluate(() => {});
+await send('command', 'selectAll');
+await send('insertPair', { open: '(', close: ')' });
+await waitMsg((m) => m.type === 'contentChanged' && m.payload.token === 300 && m.payload.text === '(x)');
+check('insertPair wraps the selection', true);
+await send('setFile', { text: '', language: 'ts', token: 301 });
+await send('insertPair', { open: '{', close: '}' });
+await send('insertText', 'a');
+await waitMsg((m) => m.type === 'contentChanged' && m.payload.token === 301 && m.payload.text === '{a}');
+check('insertPair puts the cursor between the pair', true);
+
 await send('setWrap', false);
 check('wrap can be turned off', (await page.locator('.cm-lineWrapping').count()) === 0);
 

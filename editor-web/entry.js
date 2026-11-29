@@ -315,6 +315,20 @@ function handleMessage(event) {
       view.focus();
     }
 
+    if (msg.type === 'insertPair' && view) {
+      // يدخل القوسين وبيحط المؤشر بينهم (ولو فيه نص محدد بيلفّه بيهم)
+      const { from, to } = view.state.selection.main;
+      const open = msg.payload.open;
+      const close = msg.payload.close;
+      const sel = view.state.sliceDoc(from, to);
+      const start = from + open.length;
+      view.dispatch({
+        changes: { from, to, insert: open + sel + close },
+        selection: sel ? { anchor: start, head: start + sel.length } : { anchor: start },
+      });
+      view.focus();
+    }
+
     if (msg.type === 'setKeyboardLock') {
       keyboardLocked = !!msg.payload;
       applyKeyboardLock();

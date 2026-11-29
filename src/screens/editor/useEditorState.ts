@@ -102,6 +102,7 @@ export function useEditorState({ onContentChange }: UseEditorStateParams = {}) {
   const selectAll = useCallback(() => postToEditor('command', 'selectAll'), [postToEditor]);
 
   const insertText = useCallback((text: string) => postToEditor('insertText', text), [postToEditor]);
+  const insertPair = useCallback((open: string, close: string) => postToEditor('insertPair', { open, close }), [postToEditor]);
   const sendKeyboardCommand = useCallback((c: string) => postToEditor('keyboardCommand', c), [postToEditor]);
   const setKeyboardLock = useCallback((useCustom: boolean) => postToEditor('setKeyboardLock', useCustom), [postToEditor]);
 
@@ -132,6 +133,7 @@ export function useEditorState({ onContentChange }: UseEditorStateParams = {}) {
     redo,
     selectAll,
     insertText,
+    insertPair,
     sendKeyboardCommand,
     setKeyboardLock,
     search,
