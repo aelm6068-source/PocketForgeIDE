@@ -97,18 +97,21 @@ function runDiagnostics(content) {
       } else if ((lang === 'ts' || lang === 'tsx' || lang === 'js' || lang === 'jsx') && ensureTs()) {
         const ts = window.ts;
         const isJsx = lang === 'tsx' || lang === 'jsx';
+        // مهم: مفتاح jsx لازم ما يتبعتش خالص لو الملف مش JSX (قيمة undefined بتطلع خطأ كاذب)
+        const compilerOptions = {
+          target: ts.ScriptTarget.ESNext,
+          module: ts.ModuleKind.ESNext,
+          allowJs: true,
+          checkJs: false,
+        };
+        if (isJsx) compilerOptions.jsx = ts.JsxEmit.React;
         const result = ts.transpileModule(content, {
           fileName: 'file.' + lang,
           reportDiagnostics: true,
-          compilerOptions: {
-            jsx: isJsx ? ts.JsxEmit.React : undefined,
-            target: ts.ScriptTarget.ESNext,
-            module: ts.ModuleKind.ESNext,
-            allowJs: true,
-            checkJs: false,
-          },
+          compilerOptions,
         });
-        (result.diagnostics || []).forEach((d, i) => {
+        // أخطاء الإعدادات (من غير ملف) مش أخطاء في كود المستخدم
+        (result.diagnostics || []).filter((d) => d.file).forEach((d, i) => {
           const message = ts.flattenDiagnosticMessageText(d.messageText, '\n');
           let line = 1, col = 1;
           if (d.file && typeof d.start === 'number') {

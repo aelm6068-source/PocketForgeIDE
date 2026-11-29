@@ -65,6 +65,21 @@ await waitMsg((m) => m.type === 'diagnostics' && m.payload.token === 1);
 let d = (await msgs()).filter((m) => m.type === 'diagnostics').pop().payload;
 check('ts: real syntax error reported', d.errors.length >= 1, JSON.stringify(d));
 
+// ملفات ts/js/tsx/jsx سليمة لازم تطلع صفر أخطاء (كان بيظهر خطأ كاذب عن --jsx)
+let tk = 100;
+for (const [lang, code] of [
+  ['ts', "export const colors = {\n  a: '#fff',\n};\n"],
+  ['js', "export const colors = {\n  a: '#fff',\n};\n"],
+  ['jsx', 'export default function A() { return <div/>; }'],
+  ['tsx', 'export default function A(): JSX.Element { return <div/>; }'],
+]) {
+  tk += 1;
+  await send('setFile', { text: code, language: lang, token: tk });
+  await waitMsg(new Function('m', 'return m.type === "diagnostics" && m.payload.token === ' + tk));
+  const dd = (await msgs()).filter((m) => m.type === 'diagnostics' && m.payload.token === tk).pop().payload;
+  check(lang + ': valid file has zero errors', dd.errors.length === 0 && dd.warnings.length === 0, JSON.stringify(dd));
+}
+
 await send('setFile', { text: '{\n "a": 1,\n}', language: 'json', token: 2 });
 await waitMsg((m) => m.type === 'diagnostics' && m.payload.token === 2);
 d = (await msgs()).filter((m) => m.type === 'diagnostics').pop().payload;
