@@ -46,6 +46,8 @@ await page.evaluate(() => {
   window.__msgs = [];
   window.ReactNativeWebView = { postMessage: (m) => window.__msgs.push(JSON.parse(m)) };
 });
+const consoleErrors = [];
+page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') consoleErrors.push(m.text()); });
 const pageErrors = [];
 page.on('pageerror', (e) => pageErrors.push(String(e)));
 
@@ -133,11 +135,106 @@ await send('insertText', 'a');
 await waitMsg((m) => m.type === 'contentChanged' && m.payload.token === 301 && m.payload.text === '{a}');
 check('insertPair puts the cursor between the pair', true);
 
+
+// ---------- المرحلة 5: كتابة ذكية، إكمال الكود، أدوات التحرير ----------
+let tk5 = 500;
+const openDoc = async (text, language, path = 'src/App.tsx') => {
+  tk5 += 1;
+  await send('setFile', { text, language, token: tk5, path });
+  return tk5;
+};
+const typeChars = async (str) => { for (const ch of str) await send('insertText', ch); };
+const waitText = (token, text, ms = 8000) =>
+  page.waitForFunction(
+    ([t, x]) => window.__msgs.some((m) => m.type === 'contentChanged' && m.payload.token === t && m.payload.text === x),
+    [token, text], { timeout: ms });
+const tryWaitText = async (token, text) => { try { await waitText(token, text); return true; } catch { return false; } };
+const lastText = async (token) => {
+  const all = (await msgs()).filter((m) => m.type === 'contentChanged' && m.payload.token === token);
+  return all.length ? all[all.length - 1].payload.text : null;
+};
+const debugDump = async (tag) => {
+  const before = (await msgs()).filter((m) => m.type === 'debug').length;
+  await send('debugComplete', null);
+  try {
+    await page.waitForFunction((n) => window.__msgs.filter((m) => m.type === 'debug').length > n, before, { timeout: 3000 });
+    const d = (await msgs()).filter((m) => m.type === 'debug').pop().payload;
+    console.log('DEBUG[' + tag + '] ' + JSON.stringify(d));
+  } catch { console.log('DEBUG[' + tag + '] no reply'); }
+  const tip = await page.evaluate(() => { const t = document.querySelector('.cm-tooltip'); return t ? t.className + ' | ' + t.textContent.slice(0, 120) : 'no .cm-tooltip in DOM'; });
+  console.log('DEBUG[' + tag + '] tooltip: ' + tip);
+};
+const tooltipHas = async (label) => {
+  try {
+    await page.waitForFunction(
+      (l) => [...document.querySelectorAll('.cm-tooltip-autocomplete li')].some((li) => li.textContent.includes(l)),
+      label, { timeout: 6000 });
+    return true;
+  } catch { return false; }
+};
+
+let t5 = await openDoc('', 'ts');
+await send('insertText', '{');
+await send('keyboardCommand', 'newline');
+check('newline auto-indents between braces', await tryWaitText(t5, '{\n  \n}'), JSON.stringify(await lastText(t5)));
+
+t5 = await openDoc('', 'ts');
+await send('insertText', '(');
+await send('keyboardCommand', 'backspace');
+check('backspace removes an auto-closed pair', await tryWaitText(t5, ''), JSON.stringify(await lastText(t5)));
+
+t5 = await openDoc('a\nb', 'ts');
+await send('command', 'selectAll');
+await send('runCommand', 'toggleComment');
+check('toggleComment comments the selected lines', await tryWaitText(t5, '// a\n// b'), JSON.stringify(await lastText(t5)));
+
+t5 = await openDoc('a', 'ts');
+await send('runCommand', 'duplicateLine');
+check('duplicateLine copies the line', await tryWaitText(t5, 'a\na'), JSON.stringify(await lastText(t5)));
+
+await send('setIndex', {
+  files: [{ path: 'src/theme/colors.ts', exports: [['colors', 'variable']], def: null }],
+  packages: ['react', 'expo'],
+});
+t5 = await openDoc('', 'ts', 'src/App.tsx');
+await typeChars('colors');
+const okTip = await tooltipHas('colors');
+if (!okTip) await debugDump('colors');
+check('autocomplete offers a project export', okTip);
+// CodeMirror بيتجاهل القبول لأول 75ms بعد ظهور القائمة (interactionDelay) — بنستنى زي المستخدم الحقيقي
+await page.waitForTimeout(400);
+await send('keyboardCommand', 'tab');
+check(
+  'accepting adds the import automatically',
+  await tryWaitText(t5, "import { colors } from './theme/colors';\ncolors"),
+  JSON.stringify(await lastText(t5))
+);
+
+t5 = await openDoc('', 'ts', 'src/App.tsx');
+await typeChars("import a from './th");
+const okImp = await tooltipHas('./theme/colors');
+if (!okImp) await debugDump('import');
+check('import path completion lists project files', okImp);
+t5 = await openDoc('', 'ts', 'src/App.tsx');
+await typeChars("import a from 'ex");
+check('import path completion lists packages', await tooltipHas('expo'));
+
+t5 = await openDoc('', 'tsx', 'src/App.tsx');
+await typeChars('<View on');
+check('JSX props completion for React Native components', await tooltipHas('onLayout'));
+
+await send('setFontSize', 20);
+check(
+  'font size can be changed',
+  (await page.evaluate(() => getComputedStyle(document.querySelector('.cm-scroller')).fontSize)) === '20px'
+);
+
 await send('setWrap', false);
 check('wrap can be turned off', (await page.locator('.cm-lineWrapping').count()) === 0);
 
 check('no network requests at all (offline)', netRequests.length === 0, netRequests.join(', '));
 check('no page errors', pageErrors.length === 0, pageErrors.join(' | '));
+if (consoleErrors.length) console.log('CONSOLE: ' + consoleErrors.slice(0, 10).join(' || '));
 const errMsgs = (await msgs()).filter((m) => m.type === 'error');
 check('no error messages posted to the app', errMsgs.length === 0, JSON.stringify(errMsgs));
 

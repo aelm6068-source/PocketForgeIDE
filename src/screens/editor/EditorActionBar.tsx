@@ -16,6 +16,7 @@ interface EditorActionBarProps {
   noticeCount: number;
   dirtyFilesCount: number;
   onOpenModal: (kind: InfoModalKind) => void;
+  onOpenActions?: () => void;
 }
 
 export default function EditorActionBar({
@@ -27,6 +28,7 @@ export default function EditorActionBar({
   noticeCount,
   dirtyFilesCount,
   onOpenModal,
+  onOpenActions,
 }: EditorActionBarProps) {
   const checkColor =
     status === 'checking' ? colors.textMuted
@@ -81,6 +83,12 @@ export default function EditorActionBar({
           <Ionicons name="information-circle" size={14} color="#FFFFFF" />
           <Text style={[styles.badgeText, { color: '#FFFFFF' }]}>{noticeCount}</Text>
         </TouchableOpacity>
+
+        {onOpenActions && (
+          <TouchableOpacity style={styles.badge} onPress={onOpenActions} activeOpacity={0.7}>
+            <Ionicons name="ellipsis-horizontal" size={15} color={colors.accent} />
+          </TouchableOpacity>
+        )}
 
         {dirtyFilesCount > 0 && (
           <TouchableOpacity

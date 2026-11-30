@@ -10,7 +10,7 @@ export type { EditorLanguage };
 
 interface EditorWebViewProps {
   webviewRef: React.RefObject<WebView | null>;
-  getInit: () => { content: string; language: EditorLanguage; token: number; wrap: boolean };
+  getInit: () => { content: string; language: EditorLanguage; token: number; wrap: boolean; path: string; fontSize: number };
   onMessage: (event: any) => void;
 }
 

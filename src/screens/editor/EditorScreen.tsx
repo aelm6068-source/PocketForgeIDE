@@ -9,9 +9,12 @@ import EditorWebView from './EditorWebView';
 import CodingKeyboard, { type KeyboardMode } from './CodingKeyboard';
 import EditorInfoModal, { type InfoModalKind } from './EditorInfoModal';
 import { useEditorState } from './useEditorState';
-import { useEditorFile, getFileLanguage, type ProjectFile } from './useEditorFile';
+import { useEditorFile, getFileLanguage, buildFilePath, type ProjectFile } from './useEditorFile';
 import { createSaveQueue } from './saveQueue';
 import { loadEditorPrefs, updateEditorPrefs } from './editorPrefs';
+import { clampFont, DEFAULT_FONT } from './editorPrefsCore';
+import EditorActionsMenu from './EditorActionsMenu';
+import { useProjectIndexSync } from './useProjectIndexSync';
 import NativeKeyToolbar from './NativeKeyToolbar';
 import EditorFilePicker from './EditorFilePicker';
 import { useKeyboardLift } from './useKeyboardLift';
@@ -50,6 +53,8 @@ export default function EditorScreen({ route, navigation }: any) {
   const [unsavedIds, setUnsavedIds] = useState<string[]>([]);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [recentIds, setRecentIds] = useState<string[]>([]);
+  const [actionsOpen, setActionsOpen] = useState(false);
+  const [fontSize, setFontSizeState] = useState(DEFAULT_FONT);
   const barRef = useRef<View>(null);
 
   // أحدث نسخة من دوال الملفات (عشان الطابور بيتعمل مرة واحدة)
@@ -66,14 +71,19 @@ export default function EditorScreen({ route, navigation }: any) {
   }
   const queue = queueRef.current;
 
+  const indexChangeRef = useRef<(fileId: string, text: string) => void>(() => {});
   const onContentChange = useCallback((fileId: string, text: string) => {
     fileApiRef.current.setFileContentMemory(fileId, text);
     queue.set(fileId, text);
+    indexChangeRef.current(fileId, text);
   }, [queue]);
 
   const editorState = useEditorState({ onContentChange });
   const stateRef = useRef(editorState);
   stateRef.current = editorState;
+  indexChangeRef.current = useProjectIndexSync(
+    projectId, editorFile.projectFiles, editorState.isReady, editorState.setIndex
+  );
 
   useEffect(() => {
     if (!hasOpenedInitial.current && initialFileId) {
@@ -92,6 +102,9 @@ export default function EditorScreen({ route, navigation }: any) {
       setWrapState(p.wrap);
       stateRef.current.setWrap(p.wrap);
       setKeyboardMode(p.keyboard);
+      const fs = clampFont(p.fontSize);
+      setFontSizeState(fs);
+      stateRef.current.setFontSize(fs);
     });
   }, []);
 
@@ -107,6 +120,13 @@ export default function EditorScreen({ route, navigation }: any) {
     setKeyboardMode(next);
     updateEditorPrefs({ keyboard: next });
   }, [keyboardMode]);
+
+  const handleFontSize = useCallback((n: number) => {
+    const v = clampFont(n);
+    setFontSizeState(v);
+    stateRef.current.setFontSize(v);
+    updateEditorPrefs({ fontSize: v });
+  }, []);
 
   const lift = useKeyboardLift(keyboardMode === 'native', barRef);
 
@@ -127,6 +147,7 @@ export default function EditorScreen({ route, navigation }: any) {
     if (editorState.isReady) {
       editorState.setKeyboardLock(keyboardMode === 'custom');
       editorState.setWrap(wrap);
+      editorState.setFontSize(fontSize);
     }
   }, [keyboardMode, editorState.isReady]);
 
@@ -135,7 +156,12 @@ export default function EditorScreen({ route, navigation }: any) {
   useEffect(() => {
     if (activeFile && prevActiveIdRef.current !== activeFile.id) {
       queue.flush();
-      editorState.loadFile(activeFile.id, activeFile.content, getFileLanguage(activeFile.name));
+      editorState.loadFile(
+        activeFile.id,
+        activeFile.content,
+        getFileLanguage(activeFile.name),
+        buildFilePath(activeFile.id, editorFile.projectFiles)
+      );
       prevActiveIdRef.current = activeFile.id;
       setSearchVisible(false);
       editorState.clearSearch();
@@ -225,6 +251,7 @@ export default function EditorScreen({ route, navigation }: any) {
         noticeCount={editorState.notices.length}
         dirtyFilesCount={dirtyFiles.length}
         onOpenModal={setModalKind}
+        onOpenActions={() => setActionsOpen(true)}
       />
 
       <EditorWebView
@@ -259,6 +286,14 @@ export default function EditorScreen({ route, navigation }: any) {
         recentIds={recentIds}
         onPick={handlePickFile}
         onClose={() => setPickerOpen(false)}
+      />
+
+      <EditorActionsMenu
+        visible={actionsOpen}
+        fontSize={fontSize}
+        onRun={editorState.runCommand}
+        onFontSize={handleFontSize}
+        onClose={() => setActionsOpen(false)}
       />
 
       <EditorInfoModal

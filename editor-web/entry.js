@@ -6,7 +6,12 @@ import {
   highlightActiveLine, highlightActiveLineGutter,
 } from '@codemirror/view';
 import { EditorState, StateField, StateEffect, Compartment } from '@codemirror/state';
-import { defaultKeymap, history, historyKeymap, undo as cmUndo, redo as cmRedo } from '@codemirror/commands';
+import {
+  defaultKeymap, history, historyKeymap, undo as cmUndo, redo as cmRedo,
+  insertNewlineAndIndent, deleteCharBackward, indentMore, indentLess, indentSelection,
+  toggleComment, copyLineDown, deleteLine, moveLineUp, moveLineDown, selectLine,
+  cursorCharLeft, cursorCharRight, cursorLineUp, cursorLineDown,
+} from '@codemirror/commands';
 import { javascript } from '@codemirror/lang-javascript';
 import { json as jsonLang } from '@codemirror/lang-json';
 import { markdown as mdLang } from '@codemirror/lang-markdown';
@@ -15,12 +20,16 @@ import { html as htmlLang } from '@codemirror/lang-html';
 import { oneDark } from '@codemirror/theme-one-dark';
 import {
   syntaxHighlighting, defaultHighlightStyle, indentOnInput, bracketMatching,
-  foldGutter, foldKeymap,
+  foldGutter, foldKeymap, syntaxTree, indentUnit,
 } from '@codemirror/language';
-import { closeBrackets, closeBracketsKeymap, autocompletion, completionKeymap } from '@codemirror/autocomplete';
+import {
+  closeBrackets, closeBracketsKeymap, autocompletion, completionKeymap,
+  snippetCompletion, completionStatus, acceptCompletion, deleteBracketPair, CompletionContext,
+} from '@codemirror/autocomplete';
 import { indentationMarkers } from '@replit/codemirror-indentation-markers';
 import { JSON_CHECK_SRC } from '../src/screens/editor/jsonCheck.ts';
 import { lint } from './lint.js';
+import { makeSources } from './completions.js';
 
 const checkJson = new Function(JSON_CHECK_SRC + '; return checkJson;')();
 
@@ -32,6 +41,12 @@ let isWrapped = false;
 let currentLanguage = 'tsx'; // ts | tsx | js | jsx | json | jsonc | md | css | html | text
 let currentToken = 0;
 let diagnosticsTimer = null;
+let projectIndex = { files: [], packages: [] };
+let currentPath = '';
+const COMMANDS = {
+  toggleComment, duplicateLine: copyLineDown, deleteLine, moveLineUp, moveLineDown,
+  indentMore, indentLess, indentAll: null, selectLine,
+};
 
 const wrapCompartment = new Compartment();
 
@@ -168,6 +183,40 @@ function languageExtension(language) {
   return [];
 }
 
+const isCodeLang = (l) => l === 'ts' || l === 'tsx' || l === 'js' || l === 'jsx';
+const completionSources = makeSources({
+  snippetCompletion, syntaxTree,
+  getIndex: () => projectIndex,
+  getPath: () => currentPath,
+  isTs: () => currentLanguage === 'ts' || currentLanguage === 'tsx',
+});
+
+// لازم تكون دالة ثابتة (نفس الهوية في كل مرة): CodeMirror بيقارن المصادر بالهوية،
+// ولو اتغيرت كل مرة الإكمال بيفضل "معلّق" ومبيظهرش.
+const combinedSource = (ctx) => {
+  for (const src of completionSources) {
+    const r = src(ctx);
+    if (r) return r;
+  }
+  return null;
+};
+
+// كتابة حرف زي لوحة المفاتيح: بتمر على معالجات الإدخال (إغلاق الأقواس) وبتفعّل الإكمال
+function typeText(v, text) {
+  const { from, to } = v.state.selection.main;
+  if (text.length === 1) {
+    const handlers = v.state.facet(EditorView.inputHandler);
+    for (const h of handlers) {
+      if (h(v, from, to, text, () => v.state.update({ changes: { from, to, insert: text }, userEvent: 'input.type' }))) return;
+    }
+  }
+  v.dispatch({
+    changes: { from, to, insert: text },
+    selection: { anchor: from + text.length },
+    userEvent: 'input.type',
+  });
+}
+
 function buildState(doc, language) {
   return EditorState.create({
     doc,
@@ -178,7 +227,9 @@ function buildState(doc, language) {
       bracketMatching(),
       closeBrackets(),
       indentOnInput(),
-      autocompletion(),
+      autocompletion({ maxRenderedOptions: 30 }),
+      indentUnit.of('  '),
+      isCodeLang(language) ? EditorState.languageData.of(() => [{ autocomplete: combinedSource }]) : [],
       syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
       languageExtension(language),
       indentationMarkers({ highlightActiveBlock: true }),
@@ -220,6 +271,12 @@ function loadDoc(text, language, token) {
     applyKeyboardLock();
   }
   runDiagnostics(text);
+}
+
+function applyFontSize(n) {
+  const v = Math.max(10, Math.min(28, Number(n) || 14));
+  document.documentElement.style.setProperty('--pf-font', v + 'px');
+  if (view) view.requestMeasure();
 }
 
 function applyKeyboardLock() {
@@ -290,10 +347,13 @@ function handleMessage(event) {
 
     if (msg.type === 'init') {
       isWrapped = !!msg.payload.wrap;
+      currentPath = msg.payload.path || '';
+      if (msg.payload.fontSize) applyFontSize(msg.payload.fontSize);
       loadDoc(msg.payload.content, msg.payload.language, msg.payload.token);
     }
 
     if (msg.type === 'setFile' && view) {
+      currentPath = msg.payload.path || '';
       loadDoc(msg.payload.text, msg.payload.language, msg.payload.token);
     }
 
@@ -307,11 +367,7 @@ function handleMessage(event) {
     }
 
     if (msg.type === 'insertText' && view) {
-      const pos = view.state.selection.main.head;
-      view.dispatch({
-        changes: { from: pos, to: pos, insert: msg.payload },
-        selection: { anchor: pos + msg.payload.length },
-      });
+      typeText(view, String(msg.payload));
       view.focus();
     }
 
@@ -345,18 +401,56 @@ function handleMessage(event) {
     }
 
     if (msg.type === 'keyboardCommand' && view) {
-      const { state, dispatch } = view;
-      const pos = state.selection.main.head;
-      if (msg.payload === 'backspace') {
-        if (pos > 0) dispatch({ changes: { from: pos - 1, to: pos, insert: '' } });
-      } else if (msg.payload === 'newline') {
-        dispatch({ changes: { from: pos, to: pos, insert: '\n' }, selection: { anchor: pos + 1 } });
-      } else if (msg.payload === 'tab') {
-        dispatch({ changes: { from: pos, to: pos, insert: '  ' }, selection: { anchor: pos + 2 } });
-      } else if (msg.payload === 'arrowLeft') {
-        dispatch({ selection: { anchor: Math.max(0, pos - 1) } });
-      } else if (msg.payload === 'arrowRight') {
-        dispatch({ selection: { anchor: Math.min(state.doc.length, pos + 1) } });
+      const c = msg.payload;
+      if (c === 'backspace') { if (!deleteBracketPair(view)) deleteCharBackward(view); }
+      else if (c === 'newline') insertNewlineAndIndent(view);
+      else if (c === 'tab') {
+        const active = completionStatus(view.state) === 'active';
+        if (active && acceptCompletion(view)) { /* قبلنا الإكمال */ }
+        else if (active) { /* القائمة لسه بتظهر: مانكتبش مسافات بالغلط */ }
+        else {
+          const sel = view.state.selection.main;
+          if (view.state.doc.lineAt(sel.from).number !== view.state.doc.lineAt(sel.to).number) indentMore(view);
+          else typeText(view, '  ');
+        }
+      }
+      else if (c === 'arrowLeft') cursorCharLeft(view);
+      else if (c === 'arrowRight') cursorCharRight(view);
+      else if (c === 'arrowUp') cursorLineUp(view);
+      else if (c === 'arrowDown') cursorLineDown(view);
+      view.focus();
+    }
+
+    if (msg.type === 'setIndex') {
+      const idx = msg.payload || {};
+      projectIndex = { files: idx.files || [], packages: idx.packages || [] };
+    }
+
+    if (msg.type === 'setFontSize') applyFontSize(msg.payload);
+
+    // تشخيص الإكمال (للاختبار فقط): ماذا ترجّع المصادر عند المؤشر الحالي؟
+    if (msg.type === 'debugComplete' && view) {
+      const out = { hasFocus: view.hasFocus, status: completionStatus(view.state), sources: [] };
+      try {
+        const ctx = new CompletionContext(view.state, view.state.selection.main.head, true);
+        completionSources.forEach((src, i) => {
+          try {
+            const r = src(ctx);
+            out.sources.push({ i, from: r ? r.from : null, n: r ? r.options.length : 0, sample: r ? r.options.slice(0, 5).map((o) => o.label) : [] });
+          } catch (e) { out.sources.push({ i, error: String(e && e.stack || e) }); }
+        });
+      } catch (e) { out.error = String(e && e.stack || e); }
+      post('debug', out);
+    }
+
+    if (msg.type === 'runCommand' && view) {
+      const name = msg.payload;
+      if (name === 'indentAll') {
+        view.dispatch({ selection: { anchor: 0, head: view.state.doc.length } });
+        indentSelection(view);
+        view.dispatch({ selection: { anchor: 0 } });
+      } else if (COMMANDS[name]) {
+        COMMANDS[name](view);
       }
       view.focus();
     }

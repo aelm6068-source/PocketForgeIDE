@@ -10,7 +10,7 @@ const STYLE = `
     .cm-editor { height: 100%; }
     .cm-scroller {
       font-family: 'JetBrains Mono', monospace;
-      font-size: 14px;
+      font-size: var(--pf-font, 14px);
       -webkit-overflow-scrolling: touch;
       overflow-y: auto !important;
       overflow-x: auto !important;

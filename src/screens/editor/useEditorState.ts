@@ -36,6 +36,8 @@ export function useEditorState({ onContentChange }: UseEditorStateParams = {}) {
   const onChangeRef = useRef(onContentChange);
   onChangeRef.current = onContentChange;
   const wrapRef = useRef(false);
+  const pathRef = useRef('');
+  const fontRef = useRef(14);
 
   const postToEditor = useCallback((type: string, payload: any) => {
     webviewRef.current?.postMessage(JSON.stringify({ type, payload }));
@@ -74,14 +76,15 @@ export function useEditorState({ onContentChange }: UseEditorStateParams = {}) {
   }, []);
 
   // فتح ملف داخل المحرر (مش تعديل من المستخدم، فمفيش استدعاء لـ onContentChange)
-  const loadFile = useCallback((fileId: string, text: string, language: EditorLanguage) => {
+  const loadFile = useCallback((fileId: string, text: string, language: EditorLanguage, path: string = '') => {
     tokenRef.current += 1;
     docRef.current = { fileId, text, language };
+    pathRef.current = path;
     setErrors([]);
     setWarnings([]);
     setNotices([]);
     setDiagnosticsStatus('checking');
-    postToEditor('setFile', { text, language, token: tokenRef.current });
+    postToEditor('setFile', { text, language, token: tokenRef.current, path });
   }, [postToEditor]);
 
   // الحمولة اللي بتتبعت لأول مرة لما الصفحة تخلص تحميل
@@ -90,7 +93,16 @@ export function useEditorState({ onContentChange }: UseEditorStateParams = {}) {
     language: docRef.current.language,
     token: tokenRef.current,
     wrap: wrapRef.current,
+    path: pathRef.current,
+    fontSize: fontRef.current,
   }), []);
+
+  const setFontSize = useCallback((n: number) => {
+    fontRef.current = n;
+    postToEditor('setFontSize', n);
+  }, [postToEditor]);
+  const setIndex = useCallback((index: unknown) => postToEditor('setIndex', index), [postToEditor]);
+  const runCommand = useCallback((name: string) => postToEditor('runCommand', name), [postToEditor]);
 
   const setWrap = useCallback((on: boolean) => {
     wrapRef.current = on;
@@ -129,6 +141,9 @@ export function useEditorState({ onContentChange }: UseEditorStateParams = {}) {
     loadFile,
     getInit,
     setWrap,
+    setFontSize,
+    setIndex,
+    runCommand,
     undo,
     redo,
     selectAll,
