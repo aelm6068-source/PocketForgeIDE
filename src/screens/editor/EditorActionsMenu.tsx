@@ -12,6 +12,10 @@ interface Props {
   fontSize: number;
   onRun: (command: string) => void;
   onFontSize: (n: number) => void;
+  wrapped: boolean;
+  searchActive: boolean;
+  onToggleWrap: () => void;
+  onToggleSearch: () => void;
   onClose: () => void;
 }
 
@@ -27,7 +31,9 @@ const ITEMS: Array<{ cmd: string; icon: string; key: string }> = [
   { cmd: 'selectLine', icon: 'remove-outline', key: 'editor_act_selectLine' },
 ];
 
-export default function EditorActionsMenu({ visible, fontSize, onRun, onFontSize, onClose }: Props) {
+export default function EditorActionsMenu({
+  visible, fontSize, onRun, onFontSize, wrapped, searchActive, onToggleWrap, onToggleSearch, onClose,
+}: Props) {
   const { t } = useLanguage();
   if (!visible) return null;
   return (
@@ -40,6 +46,27 @@ export default function EditorActionsMenu({ visible, fontSize, onRun, onFontSize
               <Ionicons name="close" size={20} color={colors.textMuted} />
             </TouchableOpacity>
           </View>
+
+          <TouchableOpacity
+            style={styles.row}
+            activeOpacity={0.7}
+            onPress={() => {
+              onClose();
+              onToggleSearch();
+            }}
+          >
+            <Ionicons name="search" size={18} color={searchActive ? colors.accent : colors.text} />
+            <Text style={styles.rowText}>{t('editor_act_search' as any)}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.row} activeOpacity={0.7} onPress={onToggleWrap}>
+            <Ionicons name="return-down-forward-outline" size={18} color={wrapped ? colors.accent : colors.text} />
+            <Text style={[styles.rowText, { flex: 1 }]}>{t('editor_act_wrap' as any)}</Text>
+            <Ionicons
+              name={wrapped ? 'checkmark-circle' : 'ellipse-outline'}
+              size={18}
+              color={wrapped ? colors.accent : colors.textMuted}
+            />
+          </TouchableOpacity>
 
           <View style={styles.fontRow}>
             <Text style={styles.label}>{t('editor_act_fontSize')}</Text>

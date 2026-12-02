@@ -15,6 +15,7 @@ import { loadEditorPrefs, updateEditorPrefs } from './editorPrefs';
 import { clampFont, DEFAULT_FONT } from './editorPrefsCore';
 import EditorActionsMenu from './EditorActionsMenu';
 import { useProjectIndexSync } from './useProjectIndexSync';
+import EditorErrorBoundary from './EditorErrorBoundary';
 import NativeKeyToolbar from './NativeKeyToolbar';
 import EditorFilePicker from './EditorFilePicker';
 import { useKeyboardLift } from './useKeyboardLift';
@@ -35,7 +36,7 @@ function getLanguageLabel(fileName: string): string {
 
 const SAVE_DELAY = 400;
 
-export default function EditorScreen({ route, navigation }: any) {
+function EditorScreenInner({ route, navigation }: any) {
   const { projectId, projectName, files, initialFileId } = route.params as {
     projectId: string;
     projectName: string;
@@ -223,10 +224,6 @@ export default function EditorScreen({ route, navigation }: any) {
         onBack={handleBack}
         onUndo={editorState.undo}
         onRedo={editorState.redo}
-        onToggleSearch={handleToggleSearch}
-        isSearchActive={searchVisible}
-        onToggleWrap={handleToggleWrap}
-        isWrapped={wrap}
         hasUnsaved={unsavedIds.length > 0}
         onSave={() => queue.flush()}
         onOpenPicker={() => setPickerOpen(true)}
@@ -243,7 +240,6 @@ export default function EditorScreen({ route, navigation }: any) {
       />
 
       <EditorActionBar
-        fileName={activeFile.name}
         language={getLanguageLabel(activeFile.name)}
         status={editorState.diagnosticsStatus}
         errorCount={editorState.errors.length}
@@ -258,6 +254,7 @@ export default function EditorScreen({ route, navigation }: any) {
         webviewRef={editorState.webviewRef}
         getInit={editorState.getInit}
         onMessage={editorState.handleWebViewMessage}
+        onProcessGone={editorState.handleProcessGone}
       />
 
       {keyboardMode === 'custom' ? (
@@ -293,6 +290,10 @@ export default function EditorScreen({ route, navigation }: any) {
         fontSize={fontSize}
         onRun={editorState.runCommand}
         onFontSize={handleFontSize}
+        wrapped={wrap}
+        searchActive={searchVisible}
+        onToggleWrap={handleToggleWrap}
+        onToggleSearch={handleToggleSearch}
         onClose={() => setActionsOpen(false)}
       />
 
@@ -307,6 +308,14 @@ export default function EditorScreen({ route, navigation }: any) {
         onGotoLine={editorState.gotoLine}
       />
     </KeyboardAvoidingView>
+  );
+}
+
+export default function EditorScreen(props: any) {
+  return (
+    <EditorErrorBoundary onBack={() => props.navigation?.goBack?.()}>
+      <EditorScreenInner {...props} />
+    </EditorErrorBoundary>
   );
 }
 

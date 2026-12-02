@@ -10,11 +10,12 @@ export type { EditorLanguage };
 
 interface EditorWebViewProps {
   webviewRef: React.RefObject<WebView | null>;
-  getInit: () => { content: string; language: EditorLanguage; token: number; wrap: boolean; path: string; fontSize: number };
+  getInit: () => { content: string; language: EditorLanguage; token: number; wrap: boolean; path: string; fontSize: number; fileId: string | null };
   onMessage: (event: any) => void;
+  onProcessGone?: () => void;
 }
 
-export default function EditorWebView({ webviewRef, getInit, onMessage }: EditorWebViewProps) {
+export default function EditorWebView({ webviewRef, getInit, onMessage, onProcessGone }: EditorWebViewProps) {
   const handleLoadEnd = useCallback(() => {
     webviewRef.current?.postMessage(JSON.stringify({ type: 'init', payload: getInit() }));
   }, [webviewRef, getInit]);
@@ -27,6 +28,8 @@ export default function EditorWebView({ webviewRef, getInit, onMessage }: Editor
         source={{ html: getEditorHtml() }}
         onMessage={onMessage}
         onLoadEnd={handleLoadEnd}
+        onRenderProcessGone={onProcessGone}
+        onContentProcessDidTerminate={onProcessGone}
         javaScriptEnabled
         domStorageEnabled
         keyboardDisplayRequiresUserAction={false}

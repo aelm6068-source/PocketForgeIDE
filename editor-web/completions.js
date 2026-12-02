@@ -147,6 +147,18 @@ export function buildImportEdit(text, name, rel, isDefault) {
   return { from: 0, to: 0, insert: line + '\n' };
 }
 
+// الأسماء المستوردة فعلًا في الملف (عشان مانقترحهاش تاني من فهرس المشروع)
+export function importedNames(text) {
+  const names = new Set();
+  const re = /^[ \t]*import\b([\s\S]*?)\bfrom\s*(['"])[^'"]+\2/gm;
+  let m;
+  while ((m = re.exec(text))) {
+    const ids = m[1].match(/[A-Za-z_$][\w$]*/g) || [];
+    ids.forEach((n) => { if (n !== 'type' && n !== 'as') names.add(n); });
+  }
+  return names;
+}
+
 // ---------- مصادر CodeMirror ----------
 // deps: { snippetCompletion, syntaxTree, getIndex, getPath, isTs }
 export function makeSources(deps) {
@@ -184,12 +196,13 @@ export function makeSources(deps) {
     const here = getPath();
     const docText = context.state.doc.toString();
     const seen = Object.create(null);
+    const already = importedNames(docText);
     (index.files || []).forEach((f) => {
       if (f.path === here) return;
       const rel = relativeImport(here || 'App.tsx', f.path);
       (f.exports || []).forEach((e) => {
         const name = e[0];
-        if (seen[name + '@' + rel]) return;
+        if (already.has(name) || seen[name + '@' + rel]) return;
         seen[name + '@' + rel] = true;
         options.push({
           label: name, type: e[1] || 'variable', detail: rel, boost: 1,
@@ -201,7 +214,7 @@ export function makeSources(deps) {
           },
         });
       });
-      if (f.def) {
+      if (f.def && !already.has(f.def)) {
         options.push({
           label: f.def, type: 'class', detail: rel + ' (default)', boost: 1,
           apply: (view, completion, from, to) => {
@@ -213,7 +226,6 @@ export function makeSources(deps) {
         });
       }
     });
-    void docText;
     return { from: word.from, options, validFor: /^[\w$]*$/ };
   };
 

@@ -5,7 +5,6 @@ import { Ionicons } from '@expo/vector-icons';
 import { colors, fonts, spacing, radius } from '../../theme/colors';
 import { FileIconBadge } from '../../theme/fileIcons';
 import type { OpenFile } from './useEditorFile';
-import { useLanguage } from '../../i18n/LanguageContext';
 
 interface EditorToolbarProps {
   openFiles: OpenFile[];
@@ -15,10 +14,6 @@ interface EditorToolbarProps {
   onBack: () => void;
   onUndo: () => void;
   onRedo: () => void;
-  onToggleSearch: () => void;
-  isSearchActive: boolean;
-  onToggleWrap: () => void;
-  isWrapped: boolean;
   hasUnsaved: boolean;
   onSave: () => void;
   onOpenPicker: () => void;
@@ -32,16 +27,10 @@ export default function EditorToolbar({
   onBack,
   onUndo,
   onRedo,
-  onToggleSearch,
-  isSearchActive,
-  onToggleWrap,
-  isWrapped,
   hasUnsaved,
   onSave,
   onOpenPicker,
 }: EditorToolbarProps) {
-  const { t } = useLanguage();
-  const activeFile = openFiles.find((f) => f.id === activeFileId);
 
   return (
     <View>
@@ -50,27 +39,7 @@ export default function EditorToolbar({
           <Ionicons name="chevron-back" size={20} color={colors.text} />
         </TouchableOpacity>
 
-        <Text style={styles.title} numberOfLines={1}>
-          {activeFile?.name ?? t('editor_title_fallback')}
-        </Text>
-
         <View style={styles.rightActions}>
-          <TouchableOpacity
-            style={[styles.iconBtn, isSearchActive && styles.iconBtnActive]}
-            onPress={onToggleSearch}
-          >
-            <Ionicons name="search" size={17} color={isSearchActive ? colors.accent : colors.text} />
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.iconBtn, isWrapped && styles.iconBtnActive]}
-            onPress={onToggleWrap}
-          >
-            <Ionicons
-              name="return-down-forward-outline"
-              size={17}
-              color={isWrapped ? colors.accent : colors.text}
-            />
-          </TouchableOpacity>
           <TouchableOpacity
             style={[styles.iconBtn, hasUnsaved && styles.iconBtnActive]}
             onPress={onSave}

@@ -8,7 +8,6 @@ import type { InfoModalKind } from './EditorInfoModal';
 export type DiagnosticsStatus = 'checking' | 'clean' | 'notice' | 'warning' | 'error';
 
 interface EditorActionBarProps {
-  fileName: string;
   language: string;
   status: DiagnosticsStatus;
   errorCount: number;
@@ -20,7 +19,6 @@ interface EditorActionBarProps {
 }
 
 export default function EditorActionBar({
-  fileName,
   language,
   status,
   errorCount,
@@ -52,8 +50,6 @@ export default function EditorActionBar({
           color={checkColor}
         />
         <Text style={styles.langText}>{language}</Text>
-        <View style={styles.dot} />
-        <Text style={styles.fileText} numberOfLines={1}>{fileName}</Text>
       </View>
 
       <View style={styles.right}>

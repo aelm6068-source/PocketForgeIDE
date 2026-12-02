@@ -15,6 +15,8 @@ const STYLE = `
       overflow-y: auto !important;
       overflow-x: auto !important;
     }
+    /* مساحة فاضية بعد آخر سطر (حوالي 15 سطر) عشان تقدر ترفع الأسطر الأخيرة لفوق */
+    .cm-content { padding-bottom: calc(var(--pf-font, 14px) * 1.4 * 15) !important; }
     .cm-gutters { background: #100E17 !important; border-right: 1px solid #322C47 !important; }
     .cm-activeLine { background: rgba(107, 92, 246, 0.08) !important; }
     .cm-activeLineGutter { background: rgba(107, 92, 246, 0.15) !important; }

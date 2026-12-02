@@ -229,6 +229,59 @@ check(
   (await page.evaluate(() => getComputedStyle(document.querySelector('.cm-scroller')).fontSize)) === '20px'
 );
 
+
+// ---------- المرحلة 6: استقرار وشكل ----------
+check(
+  'empty space after the last line (about 15 lines)',
+  (await page.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.cm-content')).paddingBottom))) >= 200
+);
+
+// نفس الملف لما نرجعله: المؤشر في مكانه
+const openWithId = async (text, fileId) => {
+  tk5 += 1;
+  await send('setFile', { text, language: 'ts', token: tk5, path: fileId + '.ts', fileId });
+  return tk5;
+};
+await openWithId('l1\nl2\nl3\nl4', 'fileA');
+await send('gotoLine', 3);
+await page.waitForTimeout(150);
+await openWithId('other', 'fileB');
+await page.waitForTimeout(150);
+await openWithId('l1\nl2\nl3\nl4', 'fileA');
+await page.waitForTimeout(300);
+const activeLine = await page.evaluate(() => (document.querySelector('.cm-activeLine') || {}).textContent);
+check('cursor position is restored when returning to a file', activeLine === 'l3', JSON.stringify(activeLine));
+
+// ملف ضخم: الفحص يتوقف بإشعار، والمحرر مايهنجش
+const bigText = 'const a = 1;\n'.repeat(25000);
+tk5 += 1;
+const bigToken = tk5;
+const t0 = Date.now();
+await send('setFile', { text: bigText, language: 'ts', token: bigToken, path: 'big.ts', fileId: 'big' });
+await waitMsg(new Function('m', 'return m.type === "diagnostics" && m.payload.token === ' + bigToken));
+const bd = (await msgs()).filter((m) => m.type === 'diagnostics' && m.payload.token === bigToken).pop().payload;
+check(
+  'very large file: checking paused with a notice, no fake errors',
+  bd.errors.length === 0 && bd.warnings.length === 0 && bd.notices.some((n) => n.code === 'tooLarge'),
+  JSON.stringify(bd).slice(0, 300)
+);
+check('very large file: handled quickly', Date.now() - t0 < 6000, String(Date.now() - t0) + 'ms');
+
+// الإكمال مايقترحش اسم مستورد بالفعل
+await send('setIndex', { files: [{ path: 'src/theme/colors.ts', exports: [['colors', 'variable'], ['palette', 'variable']], def: null }], packages: [] });
+await openDoc("import { colors } from './theme/colors';\n", 'ts', 'src/App.tsx');
+await send('gotoLine', 2); // آخر سطر (فاضي): المؤشر في نهاية الملف
+await typeChars('colo');
+await tooltipHas('colors'); // الاسم المحلي (المستورد) لازم يظهر
+const allRows = await page.evaluate(() => [...document.querySelectorAll('.cm-tooltip-autocomplete li')].map((li) => li.textContent));
+const colorsRows = allRows.filter((x) => x.includes('./theme/colors'));
+if (colorsRows.length) { console.log('DEBUG[dedupe] rows: ' + JSON.stringify(allRows)); await debugDump('dedupe'); }
+check('autocomplete does not repeat a name that is already imported', colorsRows.length === 0, JSON.stringify(allRows));
+await openDoc("import { colors } from './theme/colors';\n", 'ts', 'src/App.tsx');
+await send('gotoLine', 2); // آخر سطر (فاضي): المؤشر في نهاية الملف
+await typeChars('pal');
+check('autocomplete still offers non-imported names', await tooltipHas('palette'));
+
 await send('setWrap', false);
 check('wrap can be turned off', (await page.locator('.cm-lineWrapping').count()) === 0);
 

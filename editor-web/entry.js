@@ -29,7 +29,7 @@ import {
 import { indentationMarkers } from '@replit/codemirror-indentation-markers';
 import { JSON_CHECK_SRC } from '../src/screens/editor/jsonCheck.ts';
 import { lint } from './lint.js';
-import { makeSources } from './completions.js';
+import { makeSources, importedNames } from './completions.js';
 
 const checkJson = new Function(JSON_CHECK_SRC + '; return checkJson;')();
 
@@ -43,6 +43,9 @@ let currentToken = 0;
 let diagnosticsTimer = null;
 let projectIndex = { files: [], packages: [] };
 let currentPath = '';
+let currentFileId = null;
+const viewMemory = new Map(); // fileId -> { anchor, head, top }
+const MAX_LINT_CHARS = 300000;
 const COMMANDS = {
   toggleComment, duplicateLine: copyLineDown, deleteLine, moveLineUp, moveLineDown,
   indentMore, indentLess, indentAll: null, selectLine,
@@ -158,7 +161,9 @@ function runDiagnostics(content) {
   diagnosticsTimer = setTimeout(() => {
     let items = [];
     try {
-      if (lang === 'json' || lang === 'jsonc') {
+      if (content.length > MAX_LINT_CHARS) {
+        items = [{ severity: 'notice', code: 'tooLarge', line: 1, col: 1, endLine: 1, endCol: 2 }];
+      } else if (lang === 'json' || lang === 'jsonc') {
         items = checkJson(content, lang === 'jsonc').map((d) => ({
           severity: d.severity, code: 'json', line: d.line, col: d.col, endLine: d.line, endCol: d.col + 1, message: d.message,
         }));
@@ -254,7 +259,9 @@ function buildState(doc, language) {
 }
 
 // فتح ملف جديد: حالة محرر جديدة بالكامل (لغة الملف + تاريخ تراجع نظيف)
-function loadDoc(text, language, token) {
+function loadDoc(text, language, token, fileId) {
+  rememberView();
+  currentFileId = fileId || null;
   currentLanguage = language;
   currentToken = token;
   searchMatches = [];
@@ -269,6 +276,7 @@ function loadDoc(text, language, token) {
   } else {
     view.setState(state);
     applyKeyboardLock();
+    restoreView();
   }
   runDiagnostics(text);
 }
@@ -277,6 +285,26 @@ function applyFontSize(n) {
   const v = Math.max(10, Math.min(28, Number(n) || 14));
   document.documentElement.style.setProperty('--pf-font', v + 'px');
   if (view) view.requestMeasure();
+}
+
+// نحفظ مكان المؤشر والتمرير لكل ملف، ونرجّعهم لما نفتح الملف تاني
+function rememberView() {
+  if (!view || !currentFileId) return;
+  const sel = view.state.selection.main;
+  viewMemory.set(currentFileId, { anchor: sel.anchor, head: sel.head, top: view.scrollDOM.scrollTop });
+}
+
+function restoreView() {
+  const m = currentFileId ? viewMemory.get(currentFileId) : null;
+  if (!view || !m) return;
+  const len = view.state.doc.length;
+  const anchor = Math.min(m.anchor, len);
+  const head = Math.min(m.head, len);
+  view.dispatch({ selection: { anchor, head } });
+  const apply = () => { if (view) view.scrollDOM.scrollTop = m.top; };
+  apply();
+  requestAnimationFrame(apply);
+  setTimeout(apply, 60);
 }
 
 function applyKeyboardLock() {
@@ -349,12 +377,12 @@ function handleMessage(event) {
       isWrapped = !!msg.payload.wrap;
       currentPath = msg.payload.path || '';
       if (msg.payload.fontSize) applyFontSize(msg.payload.fontSize);
-      loadDoc(msg.payload.content, msg.payload.language, msg.payload.token);
+      loadDoc(msg.payload.content, msg.payload.language, msg.payload.token, msg.payload.fileId);
     }
 
     if (msg.type === 'setFile' && view) {
       currentPath = msg.payload.path || '';
-      loadDoc(msg.payload.text, msg.payload.language, msg.payload.token);
+      loadDoc(msg.payload.text, msg.payload.language, msg.payload.token, msg.payload.fileId);
     }
 
     if (msg.type === 'setWrap') {
@@ -430,13 +458,14 @@ function handleMessage(event) {
 
     // تشخيص الإكمال (للاختبار فقط): ماذا ترجّع المصادر عند المؤشر الحالي؟
     if (msg.type === 'debugComplete' && view) {
-      const out = { hasFocus: view.hasFocus, status: completionStatus(view.state), sources: [] };
+      const out = { imported: Array.from(importedNames(view.state.doc.toString())), docLen: view.state.doc.length, path: currentPath, hasFocus: view.hasFocus, status: completionStatus(view.state), sources: [] };
       try {
         const ctx = new CompletionContext(view.state, view.state.selection.main.head, true);
         completionSources.forEach((src, i) => {
           try {
             const r = src(ctx);
-            out.sources.push({ i, from: r ? r.from : null, n: r ? r.options.length : 0, sample: r ? r.options.slice(0, 5).map((o) => o.label) : [] });
+            out.sources.push({ i, from: r ? r.from : null, n: r ? r.options.length : 0, sample: r ? r.options.slice(0, 5).map((o) => o.label) : [],
+              detailed: r ? r.options.filter((o) => o.detail && String(o.detail).indexOf('theme') >= 0).map((o) => o.label + '|' + o.detail) : [] });
           } catch (e) { out.sources.push({ i, error: String(e && e.stack || e) }); }
         });
       } catch (e) { out.error = String(e && e.stack || e); }

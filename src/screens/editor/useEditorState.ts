@@ -84,7 +84,7 @@ export function useEditorState({ onContentChange }: UseEditorStateParams = {}) {
     setWarnings([]);
     setNotices([]);
     setDiagnosticsStatus('checking');
-    postToEditor('setFile', { text, language, token: tokenRef.current, path });
+    postToEditor('setFile', { text, language, token: tokenRef.current, path, fileId });
   }, [postToEditor]);
 
   // الحمولة اللي بتتبعت لأول مرة لما الصفحة تخلص تحميل
@@ -95,7 +95,14 @@ export function useEditorState({ onContentChange }: UseEditorStateParams = {}) {
     wrap: wrapRef.current,
     path: pathRef.current,
     fontSize: fontRef.current,
+    fileId: docRef.current.fileId,
   }), []);
+
+  // النظام قتل الـ WebView (ذاكرة/خلفية): نعيد تحميله، وبيرجع بآخر نص عندنا
+  const handleProcessGone = useCallback(() => {
+    setIsReady(false);
+    webviewRef.current?.reload();
+  }, []);
 
   const setFontSize = useCallback((n: number) => {
     fontRef.current = n;
@@ -138,6 +145,7 @@ export function useEditorState({ onContentChange }: UseEditorStateParams = {}) {
     notices,
     diagnosticsStatus,
     handleWebViewMessage,
+    handleProcessGone,
     loadFile,
     getInit,
     setWrap,
