@@ -5,40 +5,51 @@ import { Ionicons } from '@expo/vector-icons';
 import { colors, fonts, spacing, radius } from '../../theme/colors';
 import type { InfoModalKind } from './EditorInfoModal';
 
-export type DiagnosticsStatus = 'checking' | 'clean' | 'warning' | 'error';
+export type DiagnosticsStatus = 'checking' | 'clean' | 'notice' | 'warning' | 'error';
 
 interface EditorActionBarProps {
-  fileName: string;
-  language: 'TypeScript' | 'JavaScript' | 'JSON' | 'Markdown' | 'Plain Text';
+  language: string;
   status: DiagnosticsStatus;
   errorCount: number;
   warningCount: number;
+  noticeCount: number;
   dirtyFilesCount: number;
   onOpenModal: (kind: InfoModalKind) => void;
+  onOpenActions?: () => void;
 }
 
 export default function EditorActionBar({
-  fileName,
   language,
   status,
   errorCount,
   warningCount,
+  noticeCount,
   dirtyFilesCount,
   onOpenModal,
+  onOpenActions,
 }: EditorActionBarProps) {
-  const checkColor = status === 'checking' ? colors.textMuted : '#4ADE9C';
+  const checkColor =
+    status === 'checking' ? colors.textMuted
+    : status === 'error' ? '#F25C5C'
+    : status === 'warning' ? '#F2B84C'
+    : status === 'notice' ? '#FFFFFF'
+    : '#4ADE9C';
+  const checkIcon =
+    status === 'checking' ? 'sync-outline'
+    : status === 'error' ? 'close-circle'
+    : status === 'warning' ? 'warning'
+    : status === 'notice' ? 'information-circle'
+    : 'checkmark-circle';
 
   return (
     <View style={styles.container}>
       <View style={styles.left}>
         <Ionicons
-          name={status === 'checking' ? 'sync-outline' : 'checkmark-circle'}
+          name={checkIcon as any}
           size={15}
           color={checkColor}
         />
         <Text style={styles.langText}>{language}</Text>
-        <View style={styles.dot} />
-        <Text style={styles.fileText} numberOfLines={1}>{fileName}</Text>
       </View>
 
       <View style={styles.right}>
@@ -59,6 +70,21 @@ export default function EditorActionBar({
           <Ionicons name="warning" size={13} color="#F2B84C" />
           <Text style={[styles.badgeText, { color: '#F2B84C' }]}>{warningCount}</Text>
         </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.badge}
+          onPress={() => onOpenModal('notices')}
+          activeOpacity={0.7}
+        >
+          <Ionicons name="information-circle" size={14} color="#FFFFFF" />
+          <Text style={[styles.badgeText, { color: '#FFFFFF' }]}>{noticeCount}</Text>
+        </TouchableOpacity>
+
+        {onOpenActions && (
+          <TouchableOpacity style={styles.badge} onPress={onOpenActions} activeOpacity={0.7}>
+            <Ionicons name="ellipsis-horizontal" size={15} color={colors.accent} />
+          </TouchableOpacity>
+        )}
 
         {dirtyFilesCount > 0 && (
           <TouchableOpacity

@@ -34,14 +34,26 @@ function getDefaultContent(fileName: string): string {
   return '';
 }
 
-export type EditorLanguage = 'ts' | 'tsx' | 'js' | 'jsx';
+export type EditorLanguage = 'ts' | 'tsx' | 'js' | 'jsx' | 'json' | 'jsonc' | 'md' | 'css' | 'html' | 'text';
+
+// ملفات JSON اللي بتقبل تعليقات (tsconfig وأخواتها) عشان مانطلعش أخطاء كاذبة عليها
+const JSONC_NAMES = /^(tsconfig|jsconfig)(\..+)?\.json$|^\.(eslintrc|babelrc|prettierrc)(\.json)?$|\.jsonc$/i;
 
 export function getFileLanguage(fileName: string): EditorLanguage {
-  const ext = fileName.split('.').pop()?.toLowerCase() || '';
-  if (ext === 'ts' || ext === 'tsx' || ext === 'js' || ext === 'jsx') {
-    return ext as EditorLanguage;
+  const lower = fileName.toLowerCase();
+  if (JSONC_NAMES.test(lower)) return 'jsonc';
+  const ext = lower.split('.').pop() || '';
+  switch (ext) {
+    case 'ts': case 'mts': case 'cts': return 'ts';
+    case 'tsx': return 'tsx';
+    case 'js': case 'mjs': case 'cjs': return 'js';
+    case 'jsx': return 'jsx';
+    case 'json': return 'json';
+    case 'md': case 'markdown': return 'md';
+    case 'css': return 'css';
+    case 'html': case 'htm': return 'html';
+    default: return 'text';
   }
-  return 'tsx';
 }
 
 export function isTsxFile(fileName: string): boolean {
@@ -175,6 +187,19 @@ export function useEditorFile(projectId: string, initialProjectFiles: ProjectFil
     }
   }, [projectId]);
 
+  // تحديث نسخة الذاكرة فقط (من غير كتابة على القرص) - الكتابة بتتم عبر طابور الحفظ
+  const setFileContentMemory = useCallback((fileId: string, content: string) => {
+    setOpenFiles((prev) =>
+      prev.map((f) => (f.id === fileId && f.content !== content ? { ...f, content } : f))
+    );
+  }, []);
+
+  // كتابة فعلية على القرص (متزامنة)
+  const persistFileContent = useCallback((fileId: string, content: string) => {
+    saveFileContent(projectId, fileId, content);
+    touchProject(projectId);
+  }, [projectId]);
+
   // إضافة ملف/مجلد جديد جوا مجلد معين (أو الجذر لو parentId = null)
   const addProjectFile = useCallback((name: string, type: 'file' | 'folder', parentId: string | null = null) => {
     const newFile: ProjectFile = { id: Date.now().toString(), name, type, parentId };
@@ -264,6 +289,8 @@ export function useEditorFile(projectId: string, initialProjectFiles: ProjectFil
     closeFile,
     setActiveFile,
     updateFileContent,
+    setFileContentMemory,
+    persistFileContent,
     addProjectFile,
     renameProjectFile,
     duplicateProjectFile,
