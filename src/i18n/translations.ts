@@ -24,6 +24,7 @@ import { githubImport } from './githubImport';
 import { zipImport } from './zipImport';
 import { deploy } from './deploy';
 import { ai } from './ai';
+import { keyGuide } from './keyGuide';
 import { aiSlots } from './aiSlots';
 import { aiPlan } from './aiPlan';
 import { aiTools } from './aiTools';
@@ -54,6 +55,7 @@ export const translations = {
     ...zipImport.ar,
     ...deploy.ar,
     ...ai.ar,
+    ...keyGuide.ar,
     ...aiSlots.ar,
     ...aiPlan.ar,
     ...aiTools.ar,
@@ -83,6 +85,7 @@ export const translations = {
     ...zipImport.en,
     ...deploy.en,
     ...ai.en,
+    ...keyGuide.en,
     ...aiSlots.en,
     ...aiPlan.en,
     ...aiTools.en,
