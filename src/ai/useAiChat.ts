@@ -14,6 +14,8 @@ import { toolPrefsStore } from './toolPrefs';
 import { confirmToolCall } from './toolConfirm';
 import { TERMINAL_SPECS, TERMINAL_TOOL, executeTerminal } from './terminalTool';
 import { createTerminalRunner } from './terminalRunner';
+import { CONNECTOR_SPECS, executeConnector, isConnectorTool } from './connectors';
+import { connectorsInstructions } from './githubTools';
 import { Workspace, type Change } from './workspace';
 import { applyChanges, undoChanges, type UndoOp } from './applyChanges';
 import { makeProposal, type Proposal } from './proposal';
@@ -146,7 +148,7 @@ export function useAiChat(projectId: string, route: RouteFn, routeStep: RouteSte
         let capped = false;
         const assistantId = nextId.current++;
         let proposal: Proposal | undefined;
-        const specs = selectTools([...(mode === 'agent' ? AGENT_SPECS : READ_SPECS), ...TERMINAL_SPECS], toolPrefsStore.get());
+        const specs = selectTools([...(mode === 'agent' ? AGENT_SPECS : READ_SPECS), ...TERMINAL_SPECS, ...CONNECTOR_SPECS], toolPrefsStore.get());
         if (mode === 'agent' && specs.length === 0) throw new Error(translate('tool_files_off'));
         if ((opts.tools || mode === 'agent') && specs.length > 0) {
           const ws = mode === 'agent' ? new Workspace(entries, (id) => loadFileContent(projectId, id)) : null;
@@ -154,20 +156,28 @@ export function useAiChat(projectId: string, route: RouteFn, routeStep: RouteSte
           const runTerminal = createTerminalRunner(projectId);
           const exec = withApproval(
             withBudget(
-              (c) => (c.name === TERMINAL_TOOL.name ? executeTerminal(c, runTerminal) : ws ? executeAgentTool(c, ws) : executeTool(c, toolCtx)),
+              (c) =>
+                isConnectorTool(c.name)
+                  ? executeConnector(c)
+                  : c.name === TERMINAL_TOOL.name
+                    ? executeTerminal(c, runTerminal)
+                    : ws
+                      ? executeAgentTool(c, ws)
+                      : executeTool(c, toolCtx),
               ws ? 150000 : undefined,
             ),
             new Map(specs.map((s) => [s.def.name, s])),
             () => toolPrefsStore.get(),
             confirmToolCall,
           );
-          const sys = `${req.system}\n\n${ws ? agentInstructions() : toolsInstructions()}`;
+          const withConnectors = specs.some((s) => s.category === 'connectors');
+          const sys = `${req.system}\n\n${ws ? agentInstructions() : toolsInstructions()}${withConnectors ? `\n\n${connectorsInstructions()}` : ''}`;
           const r = await runToolLoop(
             req.payload as AgentMessage[],
             {
               step: (m) => routeStep(req.role, m, sys, specs.map((s) => s.def)).then((x) => ({ step: x.step, slot: x.slot })),
               execute: exec,
-              onTool: (c, res) => setActivity({ name: c.name, arg: String(c.args.path ?? c.args.query ?? c.args.prefix ?? c.args.command ?? '').slice(0, 120), ok: !res.isError }),
+              onTool: (c, res) => setActivity({ name: c.name, arg: String(c.args.path ?? c.args.query ?? c.args.prefix ?? c.args.command ?? c.args.repo ?? '').slice(0, 120), ok: !res.isError }),
             },
             ws ? AGENT_MAX_STEPS : undefined,
           );
