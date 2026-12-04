@@ -22,7 +22,7 @@ export function withApproval(
     if (!spec) return exec(call); // أداة مش معروفة: المنفّذ هو الي بيرد "unknown tool"
     const prefs = getPrefs();
     if (prefs[spec.category] === 'off') return refuse(call, `the "${spec.category}" tools are turned off by the user`);
-    if (needsApproval(spec, prefs)) {
+    if (needsApproval(spec, prefs, call.args)) {
       let ok = false;
       try {
         ok = await confirm(spec, call);

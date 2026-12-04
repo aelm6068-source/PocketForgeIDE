@@ -172,7 +172,7 @@ export async function executeTool(call: ToolCall, ctx: ToolContext): Promise<Too
 
 // الجملة الي بتتعرض للمستخدم جنب اسم الأداة (المسار أو كلمة البحث)
 export function toolArgSummary(call: ToolCall): string {
-  const v = call.args.path ?? call.args.query ?? call.args.prefix;
+  const v = call.args.path ?? call.args.query ?? call.args.prefix ?? call.args.command;
   return typeof v === 'string' ? v.slice(0, 120) : '';
 }
 

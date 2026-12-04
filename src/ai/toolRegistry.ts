@@ -20,6 +20,8 @@ export interface ToolSpec {
   def: ToolDef;
   category: ToolCategory;
   access: 'read' | 'write';
+  // لو الأداة نفسها بتشغّل أوامر (زي الطرفية): نوع الوصول بيتحدد من معاملات الاستدعاء، ويغلب على access
+  accessOf?: (args: Record<string, unknown>) => 'read' | 'write';
   // true = الأداة بتحط تعديل في منطقة الانتظار بس (الموافقة بتحصل على كارت التعديلات)، فمفيش سؤال لكل استدعاء
   staged?: boolean;
 }
@@ -41,10 +43,11 @@ export function selectTools(specs: ToolSpec[], prefs: ToolPrefs): ToolSpec[] {
 }
 
 // الاستدعاء ده محتاج موافقة المستخدم؟
-export function needsApproval(spec: ToolSpec, prefs: ToolPrefs): boolean {
+export function needsApproval(spec: ToolSpec, prefs: ToolPrefs, args?: Record<string, unknown>): boolean {
   const p = prefs[spec.category];
   if (p === 'off') return false; // مش هيتنفّذ أصلًا
   if (spec.staged) return false;
   if (p === 'ask') return true;
-  return spec.access === 'write';
+  const access = spec.accessOf ? spec.accessOf(args ?? {}) : spec.access;
+  return access === 'write';
 }
