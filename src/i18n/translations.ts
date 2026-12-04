@@ -25,6 +25,7 @@ import { zipImport } from './zipImport';
 import { deploy } from './deploy';
 import { ai } from './ai';
 import { keyGuide } from './keyGuide';
+import { toolPerms } from './toolPerms';
 import { aiSlots } from './aiSlots';
 import { aiPlan } from './aiPlan';
 import { aiTools } from './aiTools';
@@ -56,6 +57,7 @@ export const translations = {
     ...deploy.ar,
     ...ai.ar,
     ...keyGuide.ar,
+    ...toolPerms.ar,
     ...aiSlots.ar,
     ...aiPlan.ar,
     ...aiTools.ar,
@@ -86,6 +88,7 @@ export const translations = {
     ...deploy.en,
     ...ai.en,
     ...keyGuide.en,
+    ...toolPerms.en,
     ...aiSlots.en,
     ...aiPlan.en,
     ...aiTools.en,
