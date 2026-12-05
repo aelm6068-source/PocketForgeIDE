@@ -9,7 +9,7 @@ import { toolPrefsStore, useToolPrefs } from '../../ai/toolPrefs';
 import { CATEGORIES, ONLINE_CATEGORIES, PERMISSIONS, type ToolCategory } from '../../ai/toolRegistry';
 
 // التصنيفات الي ليها أدوات فعلًا دلوقتي. الباقي بيظهر "قريبًا" ومتعطّل.
-const AVAILABLE: ReadonlySet<ToolCategory> = new Set<ToolCategory>(['files', 'terminal', 'connectors']);
+const AVAILABLE: ReadonlySet<ToolCategory> = new Set<ToolCategory>(['files', 'terminal', 'connectors', 'icons', 'libs']);
 
 export default function ToolPermissionsCard() {
   const { t } = useLanguage();
