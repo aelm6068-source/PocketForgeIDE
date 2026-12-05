@@ -33,6 +33,7 @@ import { icons } from './icons';
 import { aiAgent } from './aiAgent';
 import { libs } from './libs';
 import { connectors } from './connectors';
+import { mcp } from './mcp';
 
 export const translations = {
  ar: {
@@ -65,6 +66,7 @@ export const translations = {
     ...aiAgent.ar,
     ...libs.ar,
     ...connectors.ar,
+    ...mcp.ar,
   },
   en: {
     ...common.en,
@@ -96,6 +98,7 @@ export const translations = {
     ...aiAgent.en,
     ...libs.en,
     ...connectors.en,
+    ...mcp.en,
   }, 
 } as const;
 

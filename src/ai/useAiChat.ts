@@ -14,8 +14,7 @@ import { toolPrefsStore } from './toolPrefs';
 import { confirmToolCall } from './toolConfirm';
 import { TERMINAL_SPECS, TERMINAL_TOOL, executeTerminal } from './terminalTool';
 import { createTerminalRunner } from './terminalRunner';
-import { CONNECTOR_SPECS, executeConnector, isConnectorTool } from './connectors';
-import { connectorsInstructions } from './githubTools';
+import { connectorsPrompt, executeConnector, getConnectorSpecs, isConnectorTool } from './connectors';
 import { Workspace, type Change } from './workspace';
 import { applyChanges, undoChanges, type UndoOp } from './applyChanges';
 import { makeProposal, type Proposal } from './proposal';
@@ -148,7 +147,7 @@ export function useAiChat(projectId: string, route: RouteFn, routeStep: RouteSte
         let capped = false;
         const assistantId = nextId.current++;
         let proposal: Proposal | undefined;
-        const specs = selectTools([...(mode === 'agent' ? AGENT_SPECS : READ_SPECS), ...TERMINAL_SPECS, ...CONNECTOR_SPECS], toolPrefsStore.get());
+        const specs = selectTools([...(mode === 'agent' ? AGENT_SPECS : READ_SPECS), ...TERMINAL_SPECS, ...getConnectorSpecs()], toolPrefsStore.get());
         if (mode === 'agent' && specs.length === 0) throw new Error(translate('tool_files_off'));
         if ((opts.tools || mode === 'agent') && specs.length > 0) {
           const ws = mode === 'agent' ? new Workspace(entries, (id) => loadFileContent(projectId, id)) : null;
@@ -170,8 +169,8 @@ export function useAiChat(projectId: string, route: RouteFn, routeStep: RouteSte
             () => toolPrefsStore.get(),
             confirmToolCall,
           );
-          const withConnectors = specs.some((s) => s.category === 'connectors');
-          const sys = `${req.system}\n\n${ws ? agentInstructions() : toolsInstructions()}${withConnectors ? `\n\n${connectorsInstructions()}` : ''}`;
+          const connectorsText = connectorsPrompt(specs);
+          const sys = `${req.system}\n\n${ws ? agentInstructions() : toolsInstructions()}${connectorsText ? `\n\n${connectorsText}` : ''}`;
           const r = await runToolLoop(
             req.payload as AgentMessage[],
             {

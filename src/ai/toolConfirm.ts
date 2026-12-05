@@ -13,7 +13,7 @@ const MAX_TOTAL = 1200;
 const clip = (t: string, max: number): string => (t.length > max ? t.slice(0, max) + '…' : t);
 
 export function describeCall(call: ToolCall): string {
-  if (typeof call.args.command === 'string') return clip(call.args.command, MAX_COMMAND);
+  if (call.name === 'run_command' && typeof call.args.command === 'string') return clip(call.args.command, MAX_COMMAND);
   const lines = Object.entries(call.args).map(([k, v]) => `${k}: ${clip(typeof v === 'string' ? v : JSON.stringify(v), MAX_VALUE)}`);
   return clip(lines.join('\n'), MAX_TOTAL);
 }
