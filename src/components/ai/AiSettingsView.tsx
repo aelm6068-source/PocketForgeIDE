@@ -10,6 +10,9 @@ import { PROVIDERS } from '../../ai/providers';
 import type { useAiSettings } from '../../ai/useAiSettings';
 import { useKeyboardPad } from '../../ai/useKeyboardPad';
 import ModelPicker from './ModelPicker';
+import KeyGuideCard from './KeyGuideCard';
+import ToolPermissionsCard from './ToolPermissionsCard';
+import McpServersCard from './McpServersCard';
 
 type Settings = ReturnType<typeof useAiSettings>;
 interface Props {
@@ -88,6 +91,7 @@ export default function AiSettingsView({ s, onDone, onCancel }: Props) {
         </View>
 
         {info.hintKey ? <Text style={styles.hint}>{t(info.hintKey as TranslationKey)}</Text> : null}
+        <KeyGuideCard provider={info.id} />
 
         <View style={styles.actions}>
           <TouchableOpacity
@@ -121,6 +125,8 @@ export default function AiSettingsView({ s, onDone, onCancel }: Props) {
           />
         ) : null}
 
+        <ToolPermissionsCard />
+        <McpServersCard />
         {s.ready ? (
           <TouchableOpacity style={[styles.primary, styles.startBtn]} onPress={onDone} activeOpacity={0.8}>
             <Text style={styles.primaryText}>{t('ai_start_chat')}</Text>
