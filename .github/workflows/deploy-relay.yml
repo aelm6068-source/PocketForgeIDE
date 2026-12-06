@@ -1,0 +1,28 @@
+name: Deploy relay
+
+# نشر وسيط PocketForge على Cloudflare.
+# بيشتغل لما يتعمل push على فرع relay-deploy (تغييرات مجلد relay فقط)، أو يدويًا.
+# محتاج سرّين في GitHub (Settings > Secrets and variables > Actions): CLOUDFLARE_API_TOKEN و CLOUDFLARE_ACCOUNT_ID
+on:
+  push:
+    branches: [relay-deploy]
+    paths:
+      - 'relay/**'
+      - '.github/workflows/deploy-relay.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: relay
+          command: deploy
