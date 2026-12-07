@@ -13,15 +13,18 @@ import ModelPicker from './ModelPicker';
 import KeyGuideCard from './KeyGuideCard';
 import ToolPermissionsCard from './ToolPermissionsCard';
 import McpServersCard from './McpServersCard';
+import RemoteAccessCard from './RemoteAccessCard';
 
 type Settings = ReturnType<typeof useAiSettings>;
 interface Props {
   s: Settings;
   onDone: () => void; // بدء المحادثة
   onCancel?: () => void; // رجوع للمحادثة (لو الإعداد جاهز بالفعل)
+  projectId?: string;
+  projectName?: string;
 }
 
-export default function AiSettingsView({ s, onDone, onCancel }: Props) {
+export default function AiSettingsView({ s, onDone, onCancel, projectId, projectName }: Props) {
   const { t } = useLanguage();
   const { rootRef, pad } = useKeyboardPad();
   const [showKey, setShowKey] = useState(false);
@@ -127,6 +130,7 @@ export default function AiSettingsView({ s, onDone, onCancel }: Props) {
 
         <ToolPermissionsCard />
         <McpServersCard />
+        {projectId ? <RemoteAccessCard projectId={projectId} projectName={projectName ?? ''} /> : null}
         {s.ready ? (
           <TouchableOpacity style={[styles.primary, styles.startBtn]} onPress={onDone} activeOpacity={0.8}>
             <Text style={styles.primaryText}>{t('ai_start_chat')}</Text>
