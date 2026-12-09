@@ -30,6 +30,7 @@ import {
 
 import ProjectsScreen from './src/screens/ProjectsScreen';
 import SettingsScreen from './src/screens/SettingsScreen';
+import DocsScreen from './src/screens/DocsScreen';
 import FilesScreen from './src/screens/FilesScreen';
 import EditorScreen from './src/screens/editor/EditorScreen';
 import { colors } from './src/theme/colors';
@@ -60,12 +61,13 @@ function MainTabs() {
         tabBarInactiveTintColor: colors.textFaint,
         tabBarLabelStyle: { fontSize: 11, fontFamily: 'Cairo_600SemiBold' },
         tabBarIcon: ({ color, size }) => {
-          const iconName = route.name === 'Projects' ? 'apps-outline' : 'settings-outline';
+          const iconName = route.name === 'Projects' ? 'apps-outline' : route.name === 'Docs' ? 'book-outline' : 'settings-outline';
           return <Ionicons name={iconName as any} size={size} color={color} />;
         },
       })}
     >
       <Tab.Screen name="Projects" component={ProjectsScreen} options={{ title: t('common_tab_projects') }} />
+      <Tab.Screen name="Docs" component={DocsScreen} options={{ title: t('common_tab_docs') }} />
       <Tab.Screen name="Settings" component={SettingsScreen} options={{ title: t('common_tab_settings') }} />
     </Tab.Navigator>
   );
