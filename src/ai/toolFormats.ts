@@ -3,6 +3,7 @@
 // ثلاث صيغ: Anthropic، Gemini، وصيغة OpenAI (بتخدم OpenAI و OpenRouter و Hugging Face).
 import type { ProviderId } from './providers';
 import type { AgentMessage, StepResult, ToolCall, ToolDef, ToolResult } from './toolTypes';
+import { geminiCallParts } from './geminiGuard';
 
 const MAX_TOKENS = 4096;
 
@@ -208,7 +209,7 @@ function encodeGemini(model: string, system: string, messages: AgentMessage[], t
       }
       const parts: any[] = [];
       if (m.content.trim()) parts.push({ text: m.content });
-      for (const c of m.toolCalls ?? []) parts.push({ functionCall: { name: c.name, args: c.args } });
+      parts.push(...geminiCallParts(model, m.toolCalls ?? []));
       if (parts.length) contents.push({ role: 'model', parts });
     } else {
       contents.push({ role: 'user', parts: m.results.map(geminiResponse) });

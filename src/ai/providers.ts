@@ -39,7 +39,7 @@ export interface ProviderInfo {
 export const PROVIDERS: ProviderInfo[] = [
   { id: 'gemini', name: 'Google Gemini', keyUrl: 'https://aistudio.google.com/apikey', free: true },
   { id: 'openrouter', name: 'OpenRouter', keyUrl: 'https://openrouter.ai/keys', free: true },
-  { id: 'huggingface', name: 'Hugging Face', keyUrl: 'https://huggingface.co/settings/tokens/new?tokenType=fineGrained', free: true, hintKey: 'ai_hint_huggingface' },
+  { id: 'huggingface', name: 'Hugging Face', keyUrl: 'https://huggingface.co/settings/tokens/new?tokenType=fineGrained', free: false, hintKey: 'ai_hint_huggingface' },
   { id: 'anthropic', name: 'Anthropic (Claude)', keyUrl: 'https://console.anthropic.com/settings/keys', free: false },
   { id: 'openai', name: 'OpenAI', keyUrl: 'https://platform.openai.com/api-keys', free: false },
 ];

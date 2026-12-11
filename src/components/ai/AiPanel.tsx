@@ -91,7 +91,7 @@ export default function AiPanel({ projectId, projectName, files }: Props) {
           onOpenSlots={() => setShowSlots(true)}
         />
       ) : (
-        <AiSettingsView s={s} onDone={() => void finishSettings()} onCancel={hasSlots ? () => setEditing(false) : undefined} />
+        <AiSettingsView s={s} onDone={() => void finishSettings()} onCancel={hasSlots ? () => setEditing(false) : undefined} projectId={projectId} projectName={projectName} />
       )}
     </View>
   );

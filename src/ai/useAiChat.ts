@@ -5,8 +5,17 @@ import { AiError, type ChatImage, type ChatMessage } from './providers';
 import type { RouteResult } from './routedSend';
 import type { StepRouteResult } from './routedStep';
 import { runToolLoop } from './toolLoop';
-import { executeTool, READ_TOOLS, toolsInstructions, withBudget } from './tools';
-import { agentInstructions, AGENT_MAX_STEPS, AGENT_TOOLS, executeAgentTool } from './agentTools';
+import { executeTool, toolsInstructions, withBudget } from './tools';
+import { agentInstructions, AGENT_MAX_STEPS, executeAgentTool } from './agentTools';
+import { AGENT_SPECS, READ_SPECS } from './toolSpecs';
+import { selectTools } from './toolRegistry';
+import { withApproval } from './toolApproval';
+import { toolPrefsStore } from './toolPrefs';
+import { confirmToolCall } from './toolConfirm';
+import { TERMINAL_SPECS, TERMINAL_TOOL, executeTerminal } from './terminalTool';
+import { createTerminalRunner } from './terminalRunner';
+import { connectorsPrompt, executeConnector, getConnectorSpecs, isConnectorTool } from './connectors';
+import { EXTRA_SPECS, executeExtra, extraPrompt, isExtraTool } from './extraRuntime';
 import { Workspace, type Change } from './workspace';
 import { applyChanges, undoChanges, type UndoOp } from './applyChanges';
 import { makeProposal, type Proposal } from './proposal';
@@ -139,17 +148,38 @@ export function useAiChat(projectId: string, route: RouteFn, routeStep: RouteSte
         let capped = false;
         const assistantId = nextId.current++;
         let proposal: Proposal | undefined;
-        if (opts.tools || mode === 'agent') {
+        const specs = selectTools([...(mode === 'agent' ? AGENT_SPECS : READ_SPECS), ...TERMINAL_SPECS, ...getConnectorSpecs(), ...EXTRA_SPECS], toolPrefsStore.get());
+        if (mode === 'agent' && specs.length === 0) throw new Error(translate('tool_files_off'));
+        if ((opts.tools || mode === 'agent') && specs.length > 0) {
           const ws = mode === 'agent' ? new Workspace(entries, (id) => loadFileContent(projectId, id)) : null;
           const toolCtx = { entries, read: (id: string) => loadFileContent(projectId, id) };
-          const exec = withBudget(ws ? (c) => executeAgentTool(c, ws) : (c) => executeTool(c, toolCtx), ws ? 150000 : undefined);
-          const sys = `${req.system}\n\n${ws ? agentInstructions() : toolsInstructions()}`;
+          const runTerminal = createTerminalRunner(projectId);
+          const exec = withApproval(
+            withBudget(
+              (c) =>
+                isExtraTool(c.name)
+                  ? executeExtra(c, projectId)
+                  : isConnectorTool(c.name)
+                    ? executeConnector(c)
+                    : c.name === TERMINAL_TOOL.name
+                      ? executeTerminal(c, runTerminal)
+                      : ws
+                        ? executeAgentTool(c, ws)
+                        : executeTool(c, toolCtx),
+              ws ? 150000 : undefined,
+            ),
+            new Map(specs.map((s) => [s.def.name, s])),
+            () => toolPrefsStore.get(),
+            confirmToolCall,
+          );
+          const connectorsText = [connectorsPrompt(specs), extraPrompt(specs)].filter(Boolean).join('\n');
+          const sys = `${req.system}\n\n${ws ? agentInstructions() : toolsInstructions()}${connectorsText ? `\n\n${connectorsText}` : ''}`;
           const r = await runToolLoop(
             req.payload as AgentMessage[],
             {
-              step: (m) => routeStep(req.role, m, sys, ws ? AGENT_TOOLS : READ_TOOLS).then((x) => ({ step: x.step, slot: x.slot })),
+              step: (m) => routeStep(req.role, m, sys, specs.map((s) => s.def)).then((x) => ({ step: x.step, slot: x.slot })),
               execute: exec,
-              onTool: (c, res) => setActivity({ name: c.name, arg: String(c.args.path ?? c.args.query ?? c.args.prefix ?? '').slice(0, 120), ok: !res.isError }),
+              onTool: (c, res) => setActivity({ name: c.name, arg: String(c.args.path ?? c.args.query ?? c.args.prefix ?? c.args.command ?? c.args.repo ?? c.args.spec ?? c.args.name ?? '').slice(0, 120), ok: !res.isError }),
             },
             ws ? AGENT_MAX_STEPS : undefined,
           );

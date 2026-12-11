@@ -10,15 +10,21 @@ import { PROVIDERS } from '../../ai/providers';
 import type { useAiSettings } from '../../ai/useAiSettings';
 import { useKeyboardPad } from '../../ai/useKeyboardPad';
 import ModelPicker from './ModelPicker';
+import KeyGuideCard from './KeyGuideCard';
+import ToolPermissionsCard from './ToolPermissionsCard';
+import McpServersCard from './McpServersCard';
+import RemoteAccessCard from './RemoteAccessCard';
 
 type Settings = ReturnType<typeof useAiSettings>;
 interface Props {
   s: Settings;
   onDone: () => void; // بدء المحادثة
   onCancel?: () => void; // رجوع للمحادثة (لو الإعداد جاهز بالفعل)
+  projectId?: string;
+  projectName?: string;
 }
 
-export default function AiSettingsView({ s, onDone, onCancel }: Props) {
+export default function AiSettingsView({ s, onDone, onCancel, projectId, projectName }: Props) {
   const { t } = useLanguage();
   const { rootRef, pad } = useKeyboardPad();
   const [showKey, setShowKey] = useState(false);
@@ -88,6 +94,7 @@ export default function AiSettingsView({ s, onDone, onCancel }: Props) {
         </View>
 
         {info.hintKey ? <Text style={styles.hint}>{t(info.hintKey as TranslationKey)}</Text> : null}
+        <KeyGuideCard provider={info.id} />
 
         <View style={styles.actions}>
           <TouchableOpacity
@@ -121,6 +128,9 @@ export default function AiSettingsView({ s, onDone, onCancel }: Props) {
           />
         ) : null}
 
+        <ToolPermissionsCard />
+        <McpServersCard />
+        {projectId ? <RemoteAccessCard projectId={projectId} projectName={projectName ?? ''} /> : null}
         {s.ready ? (
           <TouchableOpacity style={[styles.primary, styles.startBtn]} onPress={onDone} activeOpacity={0.8}>
             <Text style={styles.primaryText}>{t('ai_start_chat')}</Text>
