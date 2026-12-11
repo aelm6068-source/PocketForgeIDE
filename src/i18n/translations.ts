@@ -35,6 +35,7 @@ import { libs } from './libs';
 import { connectors } from './connectors';
 import { mcp } from './mcp';
 import { remote } from './remote';
+import { docs } from './docs';
 
 export const translations = {
  ar: {
@@ -69,6 +70,7 @@ export const translations = {
     ...connectors.ar,
     ...mcp.ar,
     ...remote.ar,
+    ...docs.ar,
   },
   en: {
     ...common.en,
@@ -102,6 +104,7 @@ export const translations = {
     ...connectors.en,
     ...mcp.en,
     ...remote.en,
+    ...docs.en,
   }, 
 } as const;
 
