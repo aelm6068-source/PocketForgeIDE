@@ -34,7 +34,12 @@
       ],
       "expo-status-bar",
       "expo-secure-store",
-      "expo-localization"
+      [
+        "expo-localization",
+        {
+          "supportsRTL": false
+        }
+      ]
     ]
   }
 }
