@@ -680,7 +680,7 @@ export default function FilesScreen({ route, navigation }: any) {
               ListEmptyComponent={
                 searchQuery.trim().length > 0 ? (
                   <Text style={styles.searchEmpty}>{t('files_search_empty')}</Text>
-                ) : null
+                ) : undefined
               }
               renderItem={({ item }) => (
                 <TouchableOpacity

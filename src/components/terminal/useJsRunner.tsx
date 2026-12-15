@@ -3,7 +3,7 @@
 // الإيقاف (مهلة أو زر إيقاف) بيتم بإزالة الـ WebView نفسه، فيوقف حتى الحلقات اللانهائية.
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { View, StyleSheet } from 'react-native';
-import { WebView } from 'react-native-webview';
+import { CompatibleWebView, type CompatibleWebViewInstance } from '../../utils/CompatibleWebView';
 import type { JsRunHandlers, JsRunInput, JsRunResult, JsRunner } from '../../terminal/types';
 import { JS_RUNNER_HTML } from './jsRunnerHtml';
 
@@ -33,7 +33,7 @@ const EMPTY: Omit<JsRunResult, 'status'> = { code: 0, writes: {}, removes: [], m
 export function useJsRunner(): { runner: JsRunner; stop: () => void; element: React.ReactElement | null } {
   const [runId, setRunId] = useState(0);
   const [mounted, setMounted] = useState(false);
-  const webRef = useRef<WebView>(null);
+  const webRef = useRef<CompatibleWebViewInstance>(null);
   const cur = useRef<Active | null>(null);
   const seq = useRef(0);
 
@@ -99,7 +99,7 @@ export function useJsRunner(): { runner: JsRunner; stop: () => void; element: Re
 
   const element = mounted ? (
     <View style={styles.hidden} pointerEvents="none">
-      <WebView
+      <CompatibleWebView
         key={runId}
         ref={webRef}
         source={{ html: JS_RUNNER_HTML }}

@@ -1,6 +1,7 @@
 // src/screens/editor/EditorScreen.tsx
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View, StyleSheet, KeyboardAvoidingView, Platform, AppState } from 'react-native';
+import type { ViewInstance } from 'react-native';
 import { colors } from '../../theme/colors';
 import EditorToolbar from './EditorToolbar';
 import EditorActionBar from './EditorActionBar';
@@ -56,7 +57,7 @@ function EditorScreenInner({ route, navigation }: any) {
   const [recentIds, setRecentIds] = useState<string[]>([]);
   const [actionsOpen, setActionsOpen] = useState(false);
   const [fontSize, setFontSizeState] = useState(DEFAULT_FONT);
-  const barRef = useRef<View>(null);
+  const barRef = useRef<ViewInstance>(null);
 
   // أحدث نسخة من دوال الملفات (عشان الطابور بيتعمل مرة واحدة)
   const fileApiRef = useRef(editorFile);

@@ -10,8 +10,10 @@ import {
   ScrollView,
   StyleSheet,
   Keyboard,
+  type ViewInstance,
+  type TextInputInstance,
 } from 'react-native';
-import { WebView } from 'react-native-webview';
+import { CompatibleWebView, type CompatibleWebViewInstance } from '../../utils/CompatibleWebView';
 import * as Clipboard from 'expo-clipboard';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, fonts, spacing, radius } from '../../theme/colors';
@@ -58,8 +60,8 @@ export default function TerminalPanel({ projectId }: { projectId: string }) {
     [projectId, js.runner]
   );
 
-  const webRef = useRef<WebView>(null);
-  const inputRef = useRef<TextInput>(null);
+  const webRef = useRef<CompatibleWebViewInstance>(null);
+  const inputRef = useRef<TextInputInstance>(null);
   const readyRef = useRef(false);
   const entriesRef = useRef<Entry[]>([{ k: 'info', t: t('term_ui_welcome') }]);
   const histIdxRef = useRef(-1);
@@ -217,7 +219,7 @@ export default function TerminalPanel({ projectId }: { projectId: string }) {
       .join('\n');
     copyText(text);
   }, [copyText]);
-     const rootRef = useRef<View>(null);
+     const rootRef = useRef<ViewInstance>(null);
   const [kbPad, setKbPad] = useState(0);
   useEffect(() => {
     const measure = (screenY: number) => {
@@ -256,7 +258,7 @@ export default function TerminalPanel({ projectId }: { projectId: string }) {
 
       {/* المخرجات (قابلة للتحديد والنسخ) */}
       <View style={styles.outputWrap}>
-        <WebView
+        <CompatibleWebView
           ref={webRef}
           source={{ html: TERMINAL_HTML }}
           originWhitelist={['*']}
