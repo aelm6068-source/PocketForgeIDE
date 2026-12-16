@@ -1,7 +1,7 @@
 // src/screens/editor/EditorWebView.tsx
 import React, { useCallback } from 'react';
 import { View, StyleSheet } from 'react-native';
-import { WebView } from 'react-native-webview';
+import { CompatibleWebView, type CompatibleWebViewInstance } from '../../utils/CompatibleWebView';
 import { getEditorHtml } from './editorHtml';
 import { colors } from '../../theme/colors';
 import type { EditorLanguage } from './useEditorFile';
@@ -9,7 +9,7 @@ import type { EditorLanguage } from './useEditorFile';
 export type { EditorLanguage };
 
 interface EditorWebViewProps {
-  webviewRef: React.RefObject<WebView | null>;
+  webviewRef: React.RefObject<CompatibleWebViewInstance | null>;
   getInit: () => { content: string; language: EditorLanguage; token: number; wrap: boolean; path: string; fontSize: number; fileId: string | null };
   onMessage: (event: any) => void;
   onProcessGone?: () => void;
@@ -22,7 +22,7 @@ export default function EditorWebView({ webviewRef, getInit, onMessage, onProces
 
   return (
     <View style={styles.container}>
-      <WebView
+      <CompatibleWebView
         ref={webviewRef}
         originWhitelist={['*']}
         source={{ html: getEditorHtml() }}

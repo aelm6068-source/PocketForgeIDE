@@ -1,11 +1,11 @@
 // src/screens/editor/useKeyboardLift.ts
 import { useEffect, useRef, useState } from 'react';
-import { Keyboard, View } from 'react-native';
+import { Keyboard, type ViewInstance } from 'react-native';
 import { nextLift } from './keyboardLift';
 
 // بيرجّع رفعة (paddingBottom) تتحط على الشاشة عشان شريط الرموز يفضل فوق الكيبورد.
 // بيقيس مكان الشريط الفعلي بعد ظهور الكيبورد، فبيشتغل سواء أندرويد رفع الشاشة بنفسه أو لأ.
-export function useKeyboardLift(enabled: boolean, barRef: React.RefObject<View | null>) {
+export function useKeyboardLift(enabled: boolean, barRef: React.RefObject<ViewInstance | null>) {
   const [lift, setLift] = useState(0);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
 

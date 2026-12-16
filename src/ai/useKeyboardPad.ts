@@ -2,12 +2,12 @@
 // نفس حل الكيبورد المستخدم في الطرفية: بيقيس الجزء من الشاشة اللي الكيبورد غطّاه
 // ويرجّع padding سفلي علشان خانة الكتابة تفضل ظاهرة.
 import { useEffect, useRef, useState } from 'react';
-import { Keyboard, View } from 'react-native';
+import { Keyboard, type ViewInstance } from 'react-native';
 
 const KB_EXTRA = 8;
 
 export function useKeyboardPad() {
-  const rootRef = useRef<View>(null);
+  const rootRef = useRef<ViewInstance>(null);
   const [pad, setPad] = useState(0);
 
   useEffect(() => {

@@ -1,14 +1,14 @@
 // src/screens/editor/NativeKeyToolbar.tsx
 // شريط رموز فوق كيبورد الموبايل العادي (بيتحرك مع الكيبورد)
 import React from 'react';
-import { View, Text, TouchableOpacity, ScrollView, StyleSheet, Keyboard } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, StyleSheet, Keyboard, type ViewInstance } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, fonts, radius } from '../../theme/colors';
 import { useLanguage } from '../../i18n/LanguageContext';
 import type { KeyboardCommand } from './CodingKeyboard';
 
 interface Props {
-  barRef: React.RefObject<View | null>;
+  barRef: React.RefObject<ViewInstance | null>;
   onInsertText: (text: string) => void;
   onInsertPair: (open: string, close: string) => void;
   onCommand: (command: KeyboardCommand) => void;
