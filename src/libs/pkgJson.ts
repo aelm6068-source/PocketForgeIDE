@@ -81,7 +81,7 @@ export function removeDep(text: string, name: string): { text: string; removed: 
   return { text: removed ? JSON.stringify(p.obj, null, 2) + '\n' : text, removed };
 }
 
-// نسخة Expo SDK الرئيسية من package.json ("~57.0.1" -> 57)
+// نسخة Expo SDK الرئيسية من package.json ("~58.1.4" -> 58)
 export function expoMajor(obj: Record<string, any>): number | null {
   const v = obj?.dependencies?.expo ?? obj?.devDependencies?.expo;
   const m = typeof v === 'string' ? v.match(/(\d+)/) : null;
