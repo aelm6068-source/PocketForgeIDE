@@ -13,6 +13,7 @@ export const daytona = {
     daytona_bad_response: 'السيرفر رجّع استجابة غريبة من غير sandbox id',
     daytona_upload_failed: 'طلب رفع الملف فشل ({status}) - {body}',
     daytona_upload_network_error: 'فشل الاتصال أثناء رفع الملف',
+    daytona_upload_network_error_details: 'فشل الاتصال أثناء رفع الملف\n{details}',
 
     daytona_preparing_preview_link: 'جاري تجهيز رابط المعاينة...',
     daytona_installing_and_starting: 'جاري تثبيت الحزم وتشغيل خادم Expo...',
@@ -46,6 +47,7 @@ export const daytona = {
     daytona_bad_response: 'The server returned an unexpected response without a sandbox id',
     daytona_upload_failed: 'File upload request failed ({status}) - {body}',
     daytona_upload_network_error: 'Connection failed while uploading the file',
+    daytona_upload_network_error_details: 'Connection failed while uploading the file\n{details}',
 
     daytona_preparing_preview_link: 'Preparing the preview link...',
     daytona_installing_and_starting: 'Installing packages and starting the Expo server...',

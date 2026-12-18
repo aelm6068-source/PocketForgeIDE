@@ -23,6 +23,91 @@ const TOOLBOX_PROXY_BASE = 'https://proxy.app.daytona.io/toolbox';
 // المجلد اللي بتشتغل فيه الأوامر افتراضيًا جوا أي Sandbox (شفناه في رسائل الخطأ الفعلية:
 // "Starting project at /home/daytona") - لازم نرفع الملفات هنا بالظبط عشان npm/expo يلاقوها
 const SANDBOX_ROOT = '/home/daytona';
+const UPLOAD_PROBE_TIMEOUT_MS = 8000;
+
+function sanitizeDiagnosticValue(value: unknown, apiKey: string): string {
+  let text = value === undefined || value === null || value === '' ? 'n/a' : String(value);
+  text = text.replace(/[\r\n\t]+/g, ' ').trim();
+  const key = apiKey.trim();
+  if (key) text = text.split(key).join('[redacted]');
+  return text.replace(/([?&](?:token|access_token|api_key|key|auth)=)[^&\s]*/gi, '$1[redacted]');
+}
+
+async function runUploadProbe(
+  url: string,
+  apiKey: string,
+  includeSandboxState: boolean
+): Promise<string> {
+  let controller: AbortController | undefined;
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+
+  try {
+    controller = new AbortController();
+    timeoutId = setTimeout(() => controller?.abort(), UPLOAD_PROBE_TIMEOUT_MS);
+    const response = await fetch(url, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${apiKey.trim()}` },
+      signal: controller.signal,
+    });
+
+    if (!includeSandboxState) return `status=${response.status}`;
+
+    let state = 'unknown';
+    try {
+      const data = await response.json();
+      if (typeof data?.state === 'string') state = data.state;
+    } catch {
+      if (controller.signal.aborted) {
+        return `status=${response.status} state=unknown timeout=${UPLOAD_PROBE_TIMEOUT_MS}ms`;
+      }
+      // Keep the HTTP status even if the response has no readable JSON state.
+    }
+    return `status=${response.status} state=${sanitizeDiagnosticValue(state, apiKey)}`;
+  } catch (error: any) {
+    if (controller?.signal.aborted) return `error=timeout after ${UPLOAD_PROBE_TIMEOUT_MS}ms`;
+    return `error=${sanitizeDiagnosticValue(error?.message ?? error?.name ?? 'connection failed', apiKey)}`;
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+  }
+}
+
+async function collectUploadDiagnostics(
+  xhr: XMLHttpRequest,
+  eventName: 'onerror' | 'ontimeout' | 'onabort',
+  apiKey: string,
+  sandboxId: string,
+  fileName: string,
+  path: string,
+  isImage: boolean,
+  tempFile: File
+): Promise<string> {
+  const safeProperty = (read: () => unknown): string => {
+    try {
+      return sanitizeDiagnosticValue(read(), apiKey);
+    } catch {
+      return 'unavailable';
+    }
+  };
+  const lines = [
+    `xhr: event=${eventName} readyState=${safeProperty(() => xhr.readyState)} status=${safeProperty(() => xhr.status)} responseURL=${safeProperty(() => xhr.responseURL)} statusText=${safeProperty(() => xhr.statusText)}`,
+    `file: name=${sanitizeDiagnosticValue(fileName, apiKey)} path=${sanitizeDiagnosticValue(path, apiKey)} bytes=${safeProperty(() => tempFile.size)} image=${isImage}`,
+    `tempFile: uri=${safeProperty(() => tempFile.uri)} exists=${safeProperty(() => tempFile.exists)} bytes=${safeProperty(() => tempFile.size)}`,
+  ];
+
+  if (eventName === 'onerror') {
+    const [probeSandbox, probeToolbox] = await Promise.all([
+      runUploadProbe(`${DAYTONA_API_BASE}/sandbox/${sandboxId}`, apiKey, true),
+      runUploadProbe(
+        `${TOOLBOX_PROXY_BASE}/${sandboxId}/files?path=${encodeURIComponent(SANDBOX_ROOT)}`,
+        apiKey,
+        false
+      ),
+    ]);
+    lines.push(`probeSandbox: ${probeSandbox}`, `probeToolbox: ${probeToolbox}`);
+  }
+
+  return lines.join('\n');
+}
 
 export type ConnectionTestResult = {
   success: boolean;
@@ -152,10 +237,11 @@ async function uploadFileContent(
   content: string
 ): Promise<void> {
   const fileName = path.split('/').pop() || 'file.txt';
+  const isImage = isImageFile(fileName);
   // React Native مش بيتعامل صح مع Blob مبني من نص مباشرة في FormData -
   // لازم نكتب المحتوى لملف حقيقي مؤقت الأول، وبعدين نرفعه بمساره (uri) الحقيقي
   const tempFile = new File(Paths.cache, `upload-${Date.now()}-${fileName}`);
-  if (isImageFile(fileName)) {
+  if (isImage) {
     // محتوى الصور متخزن كـ base64 - لازم نحوّله لبيانات binary حقيقية قبل الكتابة
     tempFile.write(base64ToBytes(content));
   } else {
@@ -166,7 +252,7 @@ async function uploadFileContent(
   form.append('file', {
     uri: tempFile.uri,
     name: fileName,
-    type: isImageFile(fileName) ? 'image/png' : 'text/plain',
+    type: isImage ? 'image/png' : 'text/plain',
   } as any);
 
   const uploadUrl = `${TOOLBOX_PROXY_BASE}/${sandboxId}/files/upload?path=${encodeURIComponent(path)}`;
@@ -191,7 +277,37 @@ async function uploadFileContent(
           );
         }
       };
-      xhr.onerror = () => reject(new DaytonaError(translate('daytona_upload_network_error')));
+      const rejectWithDiagnostics = async (eventName: 'onerror' | 'ontimeout' | 'onabort') => {
+        let details = `xhr: event=${eventName} diagnosticCollection=failed`;
+        try {
+          details = await collectUploadDiagnostics(
+            xhr,
+            eventName,
+            apiKey,
+            sandboxId,
+            fileName,
+            path,
+            isImage,
+            tempFile
+          );
+        } catch {
+          // Keep the original upload failure visible if diagnostic collection itself fails.
+        }
+        reject(
+          new DaytonaError(
+            translate('daytona_upload_network_error_details', { details })
+          )
+        );
+      };
+      xhr.onerror = () => {
+        void rejectWithDiagnostics('onerror');
+      };
+      xhr.ontimeout = () => {
+        void rejectWithDiagnostics('ontimeout');
+      };
+      xhr.onabort = () => {
+        void rejectWithDiagnostics('onabort');
+      };
       xhr.send(form as any);
     });
   } finally {
