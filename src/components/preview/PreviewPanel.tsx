@@ -8,8 +8,8 @@ import { WebView } from 'react-native-webview';
 import * as SecureStore from 'expo-secure-store';
 import { colors, fonts, spacing, radius } from '../../theme/colors';
 import { ProjectFile } from '../../screens/editor/useEditorFile';
-import { loadSandboxId, saveSandboxId } from '../../utils/projectStorage';
-import { createSandbox, uploadProjectFiles, runExpoWeb, RunProgressStage } from '../../utils/daytonaClient';
+import { loadSandboxId, saveSandboxId, clearSandboxId } from '../../utils/projectStorage';
+import { createSandbox, ensureSandboxStarted, uploadProjectFiles, runExpoWeb, RunProgressStage } from '../../utils/daytonaClient';
 import MobileFrame from './MobileFrame';
 import BrowserFrame from './BrowserFrame';
 import PreviewToggle, { PreviewMode } from './PreviewToggle';
@@ -79,10 +79,22 @@ export default function PreviewPanel({ projectId, files }: PreviewPanelProps) {
 
     try {
       let sandboxId = await loadSandboxId(projectId);
+
+      if (sandboxId) {
+        try {
+          await ensureSandboxStarted(apiKey, sandboxId, (nextMessage) => setMessage(nextMessage));
+        } catch (err: any) {
+          if (!err?.message?.includes('404')) throw err;
+          await clearSandboxId(projectId);
+          sandboxId = null;
+        }
+      }
+
       if (!sandboxId) {
         setMessage(t('preview_creating_sandbox'));
         sandboxId = await createSandbox(apiKey);
         await saveSandboxId(projectId, sandboxId);
+        await ensureSandboxStarted(apiKey, sandboxId, (nextMessage) => setMessage(nextMessage));
       }
 
       setMessage(t('preview_uploading_files'));

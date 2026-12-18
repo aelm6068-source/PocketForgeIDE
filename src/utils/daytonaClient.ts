@@ -24,6 +24,8 @@ const TOOLBOX_PROXY_BASE = 'https://proxy.app.daytona.io/toolbox';
 // "Starting project at /home/daytona") - لازم نرفع الملفات هنا بالظبط عشان npm/expo يلاقوها
 const SANDBOX_ROOT = '/home/daytona';
 const UPLOAD_PROBE_TIMEOUT_MS = 8000;
+const SANDBOX_POLL_INTERVAL_MS = 2000;
+const SANDBOX_START_TIMEOUT_MS = 150000;
 
 function sanitizeDiagnosticValue(value: unknown, apiKey: string): string {
   let text = value === undefined || value === null || value === '' ? 'n/a' : String(value);
@@ -207,6 +209,86 @@ export async function createSandbox(apiKey: string): Promise<string> {
     throw new DaytonaError(translate('daytona_bad_response'));
   }
   return sandboxId;
+}
+
+export type SandboxStateInfo = {
+  state: string;
+  errorReason?: string;
+};
+
+export async function getSandboxState(
+  apiKey: string,
+  sandboxId: string
+): Promise<SandboxStateInfo> {
+  const response = await daytonaFetch(
+    apiKey,
+    `${DAYTONA_API_BASE}/sandbox/${encodeURIComponent(sandboxId)}`
+  );
+  const data = await response.json();
+  return {
+    state: typeof data?.state === 'string' ? data.state : 'unknown',
+    ...(typeof data?.errorReason === 'string' && data.errorReason
+      ? { errorReason: data.errorReason }
+      : {}),
+  };
+}
+
+export async function ensureSandboxStarted(
+  apiKey: string,
+  sandboxId: string,
+  onStatus?: (message: string) => void
+): Promise<void> {
+  const deadline = Date.now() + SANDBOX_START_TIMEOUT_MS;
+  const terminalStates = new Set(['error', 'build_failed', 'destroyed', 'destroying']);
+  let lastState = 'unknown';
+  let startRequested = false;
+  let waitingMessageSent = false;
+
+  while (Date.now() < deadline) {
+    const sandbox = await getSandboxState(apiKey, sandboxId);
+    lastState = sandbox.state || 'unknown';
+
+    if (lastState === 'started') return;
+
+    if (terminalStates.has(lastState)) {
+      const safeReason = sandbox.errorReason?.trim()
+        ? translate('daytona_sandbox_error_reason', {
+            reason: sanitizeDiagnosticValue(sandbox.errorReason, apiKey),
+          })
+        : '';
+      throw new DaytonaError(
+        translate('daytona_sandbox_start_failed', { state: lastState, reason: safeReason })
+      );
+    }
+
+    if (lastState === 'stopped' || lastState === 'archived') {
+      if (!startRequested) {
+        onStatus?.(translate('daytona_sandbox_starting'));
+        await daytonaFetch(
+          apiKey,
+          `${DAYTONA_API_BASE}/sandbox/${encodeURIComponent(sandboxId)}/start`,
+          { method: 'POST' }
+        );
+        startRequested = true;
+      } else if (!waitingMessageSent) {
+        onStatus?.(translate('daytona_sandbox_waiting'));
+        waitingMessageSent = true;
+      }
+    } else if (!waitingMessageSent) {
+      onStatus?.(translate('daytona_sandbox_waiting'));
+      waitingMessageSent = true;
+    }
+
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) break;
+    await new Promise((resolve) =>
+      setTimeout(resolve, Math.min(SANDBOX_POLL_INTERVAL_MS, remainingMs))
+    );
+  }
+
+  throw new DaytonaError(
+    translate('daytona_sandbox_start_timeout', { state: lastState })
+  );
 }
 
 // ---------------------------------------------------------------------------
