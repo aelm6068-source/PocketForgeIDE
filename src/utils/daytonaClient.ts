@@ -5,6 +5,7 @@
 import { ProjectFile, buildFilePath } from '../screens/editor/useEditorFile';
 import { loadFileContent } from './projectStorage';
 import { File, Paths } from 'expo-file-system';
+import { fetch as expoFetch } from 'expo/fetch';
 import { isImageFile } from '../theme/defaultAssets';
 import { translate } from '../i18n/translate';
 
@@ -18,6 +19,27 @@ function base64ToBytes(base64: string): Uint8Array {
   return bytes;
 }
 
+function bytesToBase64(bytes: Uint8Array): string {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  let encoded = '';
+  for (let offset = 0; offset < bytes.length; offset += 3) {
+    const first = bytes[offset];
+    const hasSecond = offset + 1 < bytes.length;
+    const hasThird = offset + 2 < bytes.length;
+    const second = hasSecond ? bytes[offset + 1] : 0;
+    const third = hasThird ? bytes[offset + 2] : 0;
+    encoded += alphabet[first >> 2];
+    encoded += alphabet[((first & 0x03) << 4) | (second >> 4)];
+    encoded += hasSecond ? alphabet[((second & 0x0f) << 2) | (third >> 6)] : '=';
+    encoded += hasThird ? alphabet[third & 0x3f] : '=';
+  }
+  return encoded;
+}
+
+function shellQuote(value: string): string {
+  return `'${value.replace(/'/g, "'\\''")}'`;
+}
+
 const DAYTONA_API_BASE = 'https://app.daytona.io/api';
 const TOOLBOX_PROXY_BASE = 'https://proxy.app.daytona.io/toolbox';
 // المجلد اللي بتشتغل فيه الأوامر افتراضيًا جوا أي Sandbox (شفناه في رسائل الخطأ الفعلية:
@@ -26,6 +48,11 @@ const SANDBOX_ROOT = '/home/daytona';
 const UPLOAD_PROBE_TIMEOUT_MS = 8000;
 const SANDBOX_POLL_INTERVAL_MS = 2000;
 const SANDBOX_START_TIMEOUT_MS = 150000;
+const UPLOAD_COMMAND_CHUNK_BYTES = 48 * 1024;
+const UPLOAD_COMMAND_TIMEOUT_SECONDS = 30;
+
+type UploadMethod = 'A' | 'B' | 'C';
+let preferredUploadMethod: UploadMethod | null = null;
 
 function sanitizeDiagnosticValue(value: unknown, apiKey: string): string {
   let text = value === undefined || value === null || value === '' ? 'n/a' : String(value);
@@ -312,24 +339,48 @@ async function ensureFolder(
   }
 }
 
-async function uploadFileContent(
+class UploadAttemptError extends Error {
+  constructor(message: string, readonly diagnostics?: string) {
+    super(message);
+    this.name = 'UploadAttemptError';
+  }
+}
+
+function getUploadFailureReason(error: unknown, apiKey: string): string {
+  const raw = error instanceof Error ? error.message : String(error ?? 'unknown failure');
+  return sanitizeDiagnosticValue(raw, apiKey).slice(0, 240);
+}
+
+async function uploadWithExpoFetch(
   apiKey: string,
   sandboxId: string,
   path: string,
-  content: string
+  tempFile: File,
+  fileName: string
 ): Promise<void> {
-  const fileName = path.split('/').pop() || 'file.txt';
-  const isImage = isImageFile(fileName);
-  // React Native مش بيتعامل صح مع Blob مبني من نص مباشرة في FormData -
-  // لازم نكتب المحتوى لملف حقيقي مؤقت الأول، وبعدين نرفعه بمساره (uri) الحقيقي
-  const tempFile = new File(Paths.cache, `upload-${Date.now()}-${fileName}`);
-  if (isImage) {
-    // محتوى الصور متخزن كـ base64 - لازم نحوّله لبيانات binary حقيقية قبل الكتابة
-    tempFile.write(base64ToBytes(content));
-  } else {
-    tempFile.write(content);
+  const form = new FormData();
+  (form.append as any)('file', tempFile, fileName);
+  const uploadUrl = `${TOOLBOX_PROXY_BASE}/${sandboxId}/files/upload?path=${encodeURIComponent(path)}`;
+  const response = await expoFetch(uploadUrl, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${apiKey.trim()}` },
+    body: form,
+  });
+  if (!response.ok) {
+    const body = await response.text().catch(() => '');
+    const safeBody = sanitizeDiagnosticValue(body, apiKey).slice(0, 240);
+    throw new UploadAttemptError(`HTTP ${response.status}${safeBody ? `: ${safeBody}` : ''}`);
   }
+}
 
+async function uploadWithXhr(
+  apiKey: string,
+  sandboxId: string,
+  path: string,
+  fileName: string,
+  isImage: boolean,
+  tempFile: File
+): Promise<void> {
   const form = new FormData();
   form.append('file', {
     uri: tempFile.uri,
@@ -339,59 +390,176 @@ async function uploadFileContent(
 
   const uploadUrl = `${TOOLBOX_PROXY_BASE}/${sandboxId}/files/upload?path=${encodeURIComponent(path)}`;
 
-  try {
-    // مستخدمين XMLHttpRequest هنا بدل fetch عمدًا - نسخة fetch الجديدة في Expo
-    // (expo/fetch) فيها باغ معروف وغير محلول مع FormData اللي فيها ملفات
-    // ("Unsupported FormDataPart implementation")، وXMLHttpRequest القديمة
-    // بتدعم نفس شكل {uri, name, type} بشكل سليم من غير المشكلة دي
-    await new Promise<void>((resolve, reject) => {
-      const xhr = new XMLHttpRequest();
-      xhr.open('POST', uploadUrl);
-      xhr.setRequestHeader('Authorization', `Bearer ${apiKey.trim()}`);
-      xhr.onload = () => {
-        if (xhr.status >= 200 && xhr.status < 300) {
-          resolve();
-        } else {
-          reject(
-            new DaytonaError(
-              translate('daytona_upload_failed', { status: xhr.status, body: xhr.responseText })
-            )
-          );
-        }
-      };
-      const rejectWithDiagnostics = async (eventName: 'onerror' | 'ontimeout' | 'onabort') => {
-        let details = `xhr: event=${eventName} diagnosticCollection=failed`;
-        try {
-          details = await collectUploadDiagnostics(
-            xhr,
-            eventName,
-            apiKey,
-            sandboxId,
-            fileName,
-            path,
-            isImage,
-            tempFile
-          );
-        } catch {
-          // Keep the original upload failure visible if diagnostic collection itself fails.
-        }
-        reject(
-          new DaytonaError(
-            translate('daytona_upload_network_error_details', { details })
-          )
+  await new Promise<void>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', uploadUrl);
+    xhr.setRequestHeader('Authorization', `Bearer ${apiKey.trim()}`);
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve();
+      } else {
+        const body = sanitizeDiagnosticValue(xhr.responseText, apiKey).slice(0, 240);
+        reject(new UploadAttemptError(`HTTP ${xhr.status}${body ? `: ${body}` : ''}`));
+      }
+    };
+    const rejectWithDiagnostics = async (eventName: 'onerror' | 'ontimeout' | 'onabort') => {
+      let details = `xhr: event=${eventName} diagnosticCollection=failed`;
+      try {
+        details = await collectUploadDiagnostics(
+          xhr,
+          eventName,
+          apiKey,
+          sandboxId,
+          fileName,
+          path,
+          isImage,
+          tempFile
         );
-      };
-      xhr.onerror = () => {
-        void rejectWithDiagnostics('onerror');
-      };
-      xhr.ontimeout = () => {
-        void rejectWithDiagnostics('ontimeout');
-      };
-      xhr.onabort = () => {
-        void rejectWithDiagnostics('onabort');
-      };
-      xhr.send(form as any);
+      } catch {
+        // Keep the original upload failure visible if diagnostic collection itself fails.
+      }
+      reject(new UploadAttemptError(`XHR ${eventName}`, details));
+    };
+    xhr.onerror = () => {
+      void rejectWithDiagnostics('onerror');
+    };
+    xhr.ontimeout = () => {
+      void rejectWithDiagnostics('ontimeout');
+    };
+    xhr.onabort = () => {
+      void rejectWithDiagnostics('onabort');
+    };
+    xhr.send(form as any);
+  });
+}
+
+async function executeToolboxCommand(
+  apiKey: string,
+  sandboxId: string,
+  command: string
+): Promise<{ exitCode: number; result: string }> {
+  const response = await fetch(`${TOOLBOX_PROXY_BASE}/${sandboxId}/process/execute`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiKey.trim()}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      command,
+      cwd: SANDBOX_ROOT,
+      timeout: UPLOAD_COMMAND_TIMEOUT_SECONDS,
+    }),
+  });
+  if (!response.ok) {
+    throw new UploadAttemptError(`HTTP ${response.status}`);
+  }
+
+  let data: any;
+  try {
+    data = await response.json();
+  } catch {
+    throw new UploadAttemptError('invalid command response');
+  }
+  if (!Number.isInteger(data?.exitCode)) {
+    throw new UploadAttemptError('command response missing exitCode');
+  }
+  return {
+    exitCode: data.exitCode,
+    result: typeof data.result === 'string' ? data.result : String(data.result ?? ''),
+  };
+}
+
+async function uploadWithProcessCommands(
+  apiKey: string,
+  sandboxId: string,
+  path: string,
+  tempFile: File
+): Promise<void> {
+  const bytes = await tempFile.bytes();
+  const parentPath = path.slice(0, path.lastIndexOf('/')) || SANDBOX_ROOT;
+  const quotedParent = shellQuote(parentPath);
+  const quotedPath = shellQuote(path);
+  const chunkCount = Math.max(1, Math.ceil(bytes.length / UPLOAD_COMMAND_CHUNK_BYTES));
+
+  for (let index = 0; index < chunkCount; index++) {
+    const start = index * UPLOAD_COMMAND_CHUNK_BYTES;
+    const chunk = bytes.subarray(start, Math.min(start + UPLOAD_COMMAND_CHUNK_BYTES, bytes.length));
+    const encoded = bytesToBase64(chunk);
+    const prepareDirectory = index === 0 ? `mkdir -p -- ${quotedParent} && ` : '';
+    const redirect = index === 0 ? '>' : '>>';
+    const command = `${prepareDirectory}printf '%s' '${encoded}' | base64 -d ${redirect} ${quotedPath}`;
+    const response = await executeToolboxCommand(apiKey, sandboxId, command);
+    if (response.exitCode !== 0) {
+      throw new UploadAttemptError(`chunk ${index + 1}/${chunkCount} exitCode=${response.exitCode}`);
+    }
+  }
+
+  const sizeResponse = await executeToolboxCommand(apiKey, sandboxId, `wc -c < ${quotedPath}`);
+  if (sizeResponse.exitCode !== 0) {
+    throw new UploadAttemptError(`size check exitCode=${sizeResponse.exitCode}`);
+  }
+  const finalSize = Number(sizeResponse.result.trim());
+  if (!Number.isSafeInteger(finalSize) || finalSize !== bytes.length) {
+    throw new UploadAttemptError(`size mismatch expected=${bytes.length} actual=${sizeResponse.result.trim() || 'unknown'}`);
+  }
+}
+
+async function uploadFileContent(
+  apiKey: string,
+  sandboxId: string,
+  path: string,
+  content: string
+): Promise<UploadMethod> {
+  const fileName = path.split('/').pop() || 'file.txt';
+  const isImage = isImageFile(fileName);
+  const tempFile = new File(Paths.cache, `upload-${Date.now()}-${fileName}`);
+  try {
+    if (isImage) {
+      await tempFile.write(base64ToBytes(content));
+    } else {
+      await tempFile.write(content);
+    }
+
+    const handlers: Record<UploadMethod, () => Promise<void>> = {
+      A: () => uploadWithExpoFetch(apiKey, sandboxId, path, tempFile, fileName),
+      B: () => uploadWithXhr(apiKey, sandboxId, path, fileName, isImage, tempFile),
+      C: () => uploadWithProcessCommands(apiKey, sandboxId, path, tempFile),
+    };
+    const methodOrder: UploadMethod[] = preferredUploadMethod
+      ? [preferredUploadMethod, ...(['A', 'B', 'C'] as UploadMethod[]).filter((m) => m !== preferredUploadMethod)]
+      : ['A', 'B', 'C'];
+    const failures: Array<{ method: UploadMethod; reason: string; diagnostics?: string }> = [];
+
+    for (const method of methodOrder) {
+      try {
+        await handlers[method]();
+        preferredUploadMethod = method;
+        return method;
+      } catch (error) {
+        failures.push({
+          method,
+          reason: getUploadFailureReason(error, apiKey),
+          ...(error instanceof UploadAttemptError && error.diagnostics
+            ? { diagnostics: error.diagnostics }
+            : {}),
+        });
+      }
+    }
+
+    const failureLines = (['A', 'B', 'C'] as UploadMethod[]).map((method) => {
+      const failure = failures.find((entry) => entry.method === method);
+      return `${method}: ${failure?.reason ?? 'not attempted'}`;
     });
+    const diagnosticLines = failures.flatMap((failure) =>
+      failure.diagnostics
+        ? failure.diagnostics.split('\n').map((line) => sanitizeDiagnosticValue(line, apiKey))
+        : []
+    );
+    throw new DaytonaError(
+      translate('daytona_upload_methods_failed', {
+        details: [...failureLines, ...diagnosticLines].join('\n'),
+      })
+    );
   } finally {
     try {
       tempFile.delete();
@@ -405,6 +573,7 @@ export type UploadProgress = {
   done: number;
   total: number;
   currentFile: string;
+  method: UploadMethod;
 };
 
 /**
@@ -431,9 +600,9 @@ export async function uploadProjectFiles(
   for (const file of files) {
     const path = `${SANDBOX_ROOT}/${buildFilePath(file.id, allFiles)}`;
     const content = (await loadFileContent(projectId, file.id)) ?? '';
-    await uploadFileContent(apiKey, sandboxId, path, content);
+    const method = await uploadFileContent(apiKey, sandboxId, path, content);
     done += 1;
-    onProgress?.({ done, total: files.length, currentFile: path });
+    onProgress?.({ done, total: files.length, currentFile: path, method });
   }
 }
 
