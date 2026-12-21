@@ -14,6 +14,7 @@ import MobileFrame from './MobileFrame';
 import BrowserFrame from './BrowserFrame';
 import PreviewToggle, { PreviewMode } from './PreviewToggle';
 import { useLanguage } from '../../i18n/LanguageContext';
+import { translate } from '../../i18n/translate';
 
 // كود بيمسك أي خطأ جافاسكريبت بيحصل جوه الصفحة (حتى لو حصل وهي لسه بتحمّل)
 // ويبعتهولنا كرسالة، عشان نشوف السبب الحقيقي بدل ما نفضل نخمّن
@@ -98,7 +99,11 @@ export default function PreviewPanel({ projectId, files }: PreviewPanelProps) {
       }
 
       setMessage(t('preview_uploading_files'));
-      await uploadProjectFiles(apiKey, sandboxId, projectId, files);
+      await uploadProjectFiles(apiKey, sandboxId, projectId, files, (progress) => {
+        setMessage(
+          `${t('preview_uploading_files')} (${progress.done}/${progress.total})\n${translate('daytona_upload_method_used', { method: progress.method })}`
+        );
+      });
 
       const url = await runExpoWeb(apiKey, sandboxId, (progress) => {
         setStatus(progress.stage);

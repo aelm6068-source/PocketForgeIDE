@@ -36,6 +36,7 @@ import {
 import { isImageFile } from '../theme/defaultAssets';
 import { buildProjectFiles, buildProjectFileContents } from '../utils/projectTemplate';
 import { useLanguage } from '../i18n/LanguageContext';
+import { translate } from '../i18n/translate';
 import { onProjectFilesChanged } from '../utils/projectEvents';
 import { checkNewName, makeUniqueName } from '../utils/fileNames';
 
@@ -417,7 +418,9 @@ export default function FilesScreen({ route, navigation }: any) {
 
       setRunMessage(t('files_run_uploading'));
       await uploadProjectFiles(apiKey, sandboxId, projectId, files, (progress) => {
-        setRunMessage(`${t('files_run_uploading_progress')} (${progress.done}/${progress.total})`);
+        setRunMessage(
+          `${t('files_run_uploading_progress')} (${progress.done}/${progress.total})\n${translate('daytona_upload_method_used', { method: progress.method })}`
+        );
       });
 
       const tunnelUrl = await runExpoTunnel(apiKey, sandboxId, (progress) => {
