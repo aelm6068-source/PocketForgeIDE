@@ -62,6 +62,20 @@ function sanitizeDiagnosticValue(value: unknown, apiKey: string): string {
   return text.replace(/([?&](?:token|access_token|api_key|key|auth)=)[^&\s]*/gi, '$1[redacted]');
 }
 
+function redactExpoRunSecrets(
+  value: string,
+  apiKey: string,
+  previewUrl: string,
+  previewToken?: string
+): string {
+  let text = sanitizeDiagnosticValue(value, apiKey);
+  const expUrl = previewUrl.replace(/^https?:\/\//, 'exp://');
+  for (const secret of [previewUrl, expUrl, previewToken]) {
+    if (secret) text = text.split(secret).join('[redacted]');
+  }
+  return text;
+}
+
 async function runUploadProbe(
   url: string,
   apiKey: string,
@@ -727,12 +741,12 @@ export async function runExpoTunnel(
     apiKey,
     sandboxId,
     sessionId,
-    `pkill -f "expo start" 2>/dev/null; pkill -f "metro" 2>/dev/null; sleep 1; export EXPO_PACKAGER_PROXY_URL="${previewUrl}"; export REACT_NATIVE_PACKAGER_HOSTNAME="${previewHost}"; cd ${SANDBOX_ROOT} && npm install --legacy-peer-deps && CI=1 npx expo start --port ${METRO_PORT}`,
+    `pkill -f "expo start" 2>/dev/null; pkill -f "metro" 2>/dev/null; sleep 1; export EXPO_PACKAGER_PROXY_URL="${previewUrl}"; export REACT_NATIVE_PACKAGER_HOSTNAME="${previewHost}"; cd ${SANDBOX_ROOT} && echo "[pf] $(date +%T) node $(node -v) npm $(npm -v)" && echo "[pf] $(date +%T) npm install start" && npm install --legacy-peer-deps && echo "[pf] $(date +%T) npm install done" && echo "[pf] $(date +%T) expo start" && CI=1 npx expo start --port ${METRO_PORT}`,
     true
   );
 
-  // بننتظر لحد ما Metro يبقى جاهز فعليًا (بنراقب اللوجز)، بحد أقصى 3 دقايق
-  const maxAttempts = 60;
+  // بننتظر لحد ما Metro يبقى جاهز فعليًا (بنراقب اللوجز)، بحد أقصى حوالي 5 دقايق
+  const maxAttempts = 100;
   let lastLogError: string | null = null;
   let lastLogsSnapshot = '';
   let metroReady = false;
@@ -770,12 +784,24 @@ export async function runExpoTunnel(
 
   if (!metroReady) {
     onProgress({ stage: 'failed', message: translate('daytona_expo_not_ready') });
+    const safeLogLines = lastLogsSnapshot
+      .split(/\r?\n/)
+      .map((line) => redactExpoRunSecrets(line, apiKey, previewUrl, preview.token));
+    const logsTail = safeLogLines.join('\n').slice(-500);
+    const markerLines = safeLogLines.filter((line) => line.includes('[pf]'));
+    const firstAndLastMarkers = markerLines.length > 0
+      ? Array.from(new Set([markerLines[0], markerLines[markerLines.length - 1]]))
+      : [];
+    const missingMarkers = firstAndLastMarkers.filter((line) => !logsTail.includes(line));
     const snapshotPreview = lastLogsSnapshot
-      ? translate('daytona_last_logs', { logs: lastLogsSnapshot.slice(-500) })
+      ? `${translate('daytona_last_logs', { logs: logsTail })}${missingMarkers.length ? `\n${missingMarkers.join('\n')}` : ''}`
       : translate('daytona_logs_empty');
+    const safeLogError = lastLogError
+      ? redactExpoRunSecrets(lastLogError, apiKey, previewUrl, preview.token)
+      : '';
     throw new DaytonaError(
-      lastLogError
-        ? translate('daytona_timeout_log_error', { error: lastLogError })
+      safeLogError
+        ? `${translate('daytona_timeout_log_error', { error: safeLogError })}\n${snapshotPreview}`
         : translate('daytona_timeout_metro', { details: snapshotPreview })
     );
   }
@@ -856,7 +882,7 @@ export async function runExpoWeb(
     apiKey,
     sandboxId,
     sessionId,
-    `pkill -f "serve dist" 2>/dev/null; cd ${SANDBOX_ROOT} && npm install --legacy-peer-deps && REACT_VERSION=$(node -e "console.log(require('./node_modules/react/package.json').version)") && npm install react-dom@$REACT_VERSION react-native-web --legacy-peer-deps && npx expo export --platform web --no-bytecode && npx serve dist --listen ${WEB_PORT}`,
+    `pkill -f "serve dist" 2>/dev/null; cd ${SANDBOX_ROOT} && echo "[pf] $(date +%T) node $(node -v) npm $(npm -v)" && npm install --legacy-peer-deps && REACT_VERSION=$(node -e "console.log(require('./node_modules/react/package.json').version)") && npm install react-dom@$REACT_VERSION react-native-web --legacy-peer-deps && npx expo export --platform web --no-bytecode && npx serve dist --listen ${WEB_PORT}`,
     true
   );
 
