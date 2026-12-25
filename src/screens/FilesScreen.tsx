@@ -25,7 +25,7 @@ import AiPanel from '../components/ai/AiPanel';
 import IconsPanel from '../components/icons/IconsPanel';
 import { saveProjectFiles, loadProjectFiles, loadFileContent, saveFileContent, deleteFileContent, touchProject, saveSandboxId, loadSandboxId, clearSandboxId, loadProjectsList } from '../utils/projectStorage';
 import * as SecureStore from 'expo-secure-store';
-import { createSandbox, uploadProjectFiles, runExpoTunnel, RunProgressStage, deleteSandbox, listSandboxes } from '../utils/daytonaClient';
+import { createSandbox, ensureSandboxStarted, uploadProjectFiles, runExpoTunnel, RunProgressStage, deleteSandbox, listSandboxes } from '../utils/daytonaClient';
 import RunSandboxModal from '../components/RunSandboxModal';
 import {
   ProjectFile,
@@ -36,6 +36,7 @@ import {
 import { isImageFile } from '../theme/defaultAssets';
 import { buildProjectFiles, buildProjectFileContents } from '../utils/projectTemplate';
 import { useLanguage } from '../i18n/LanguageContext';
+import { translate } from '../i18n/translate';
 import { onProjectFilesChanged } from '../utils/projectEvents';
 import { checkNewName, makeUniqueName } from '../utils/fileNames';
 
@@ -397,17 +398,29 @@ export default function FilesScreen({ route, navigation }: any) {
     try {
       let sandboxId = await loadSandboxId(projectId);
 
+      if (sandboxId) {
+        setRunMessage(t('files_run_reconnecting'));
+        try {
+          await ensureSandboxStarted(apiKey, sandboxId, (message) => setRunMessage(message));
+        } catch (err: any) {
+          if (!err?.message?.includes('404')) throw err;
+          await clearSandboxId(projectId);
+          sandboxId = null;
+        }
+      }
+
       if (!sandboxId) {
         setRunMessage(t('files_run_creating_sandbox'));
         sandboxId = await createSandbox(apiKey);
         await saveSandboxId(projectId, sandboxId);
-      } else {
-        setRunMessage(t('files_run_reconnecting'));
+        await ensureSandboxStarted(apiKey, sandboxId, (message) => setRunMessage(message));
       }
 
       setRunMessage(t('files_run_uploading'));
       await uploadProjectFiles(apiKey, sandboxId, projectId, files, (progress) => {
-        setRunMessage(`${t('files_run_uploading_progress')} (${progress.done}/${progress.total})`);
+        setRunMessage(
+          `${t('files_run_uploading_progress')} (${progress.done}/${progress.total})\n${translate('daytona_upload_method_used', { method: progress.method })}`
+        );
       });
 
       const tunnelUrl = await runExpoTunnel(apiKey, sandboxId, (progress) => {

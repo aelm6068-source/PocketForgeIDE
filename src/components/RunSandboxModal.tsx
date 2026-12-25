@@ -2,13 +2,14 @@
 import React from 'react';
 import {
   View, Text, StyleSheet, Modal, TouchableOpacity,
-  ActivityIndicator, Linking, Alert, ScrollView,
+  ActivityIndicator, Linking, Alert, ScrollView, useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import { colors, fonts, spacing, radius } from '../theme/colors';
 import { RunProgressStage } from '../utils/daytonaClient';
 import { useLanguage } from '../i18n/LanguageContext';
+import QrCode from './QrCode';
 
 interface Props {
   visible: boolean;
@@ -20,6 +21,11 @@ interface Props {
 
 export default function RunSandboxModal({ visible, stage, message, tunnelUrl, onClose }: Props) {
   const { t } = useLanguage();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const qrSize = Math.max(
+    112,
+    Math.min(220, windowWidth - 2 * (spacing.lg + spacing.xl), windowHeight - 360)
+  );
 
   const stageLabels: Record<string, string> = {
     idle: t('run_stage_idle'),
@@ -50,44 +56,54 @@ export default function RunSandboxModal({ visible, stage, message, tunnelUrl, on
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.overlay}>
         <View style={styles.card}>
-          {isRunning && (
-            <>
-              <ActivityIndicator size="large" color={colors.accent} style={{ marginBottom: spacing.md }} />
-              <Text style={styles.stageLabel}>{stageLabels[stage] ?? stageLabels.idle}</Text>
-              <Text style={styles.message}>{message}</Text>
-            </>
-          )}
-
-          {isReady && (
-            <>
-              <View style={styles.successIcon}>
-                <Ionicons name="checkmark-circle" size={40} color={colors.success} />
-              </View>
-              <Text style={styles.stageLabel}>{t('run_app_running')}</Text>
-              <Text style={styles.urlText} numberOfLines={2}>{tunnelUrl}</Text>
-
-              <View style={styles.actionsRow}>
-                <TouchableOpacity style={styles.actionBtn} onPress={handleCopy}>
-                  <Ionicons name="copy-outline" size={16} color={colors.text} />
-                  <Text style={styles.actionBtnText}>{t('run_copy')}</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={[styles.actionBtn, styles.actionBtnPrimary]} onPress={handleOpen}>
-                  <Ionicons name="open-outline" size={16} color="white" />
-                  <Text style={[styles.actionBtnText, { color: 'white' }]}>{t('run_open_in_expo_go')}</Text>
-                </TouchableOpacity>
-              </View>
-            </>
-          )}
-
-          {isFailed && (
-            <>
-              <Ionicons name="close-circle" size={40} color={colors.error} style={{ marginBottom: spacing.sm }} />
-              <Text style={styles.stageLabel}>{t('run_problem_occurred')}</Text>
-              <ScrollView style={styles.errorScroll}>
+          <ScrollView
+            style={styles.contentScroll}
+            contentContainerStyle={styles.contentContainer}
+            showsVerticalScrollIndicator={false}
+          >
+            {isRunning && (
+              <>
+                <ActivityIndicator size="large" color={colors.accent} style={{ marginBottom: spacing.md }} />
+                <Text style={styles.stageLabel}>{stageLabels[stage] ?? stageLabels.idle}</Text>
                 <Text style={styles.message}>{message}</Text>
-              </ScrollView>
-            </>
-          )}
+              </>
+            )}
+
+            {isReady && (
+              <>
+                <View style={styles.successIcon}>
+                  <Ionicons name="checkmark-circle" size={40} color={colors.success} />
+                </View>
+                <Text style={styles.stageLabel}>{t('run_app_running')}</Text>
+                <Text style={styles.urlText} numberOfLines={2}>{tunnelUrl}</Text>
+
+                <QrCode value={tunnelUrl ?? ''} size={qrSize} />
+                <Text style={styles.qrHint}>{t('run_qr_scan_hint')}</Text>
+                <Text style={styles.qrExpiry}>{t('run_qr_expiry')}</Text>
+
+                <View style={styles.actionsRow}>
+                  <TouchableOpacity style={styles.actionBtn} onPress={handleCopy}>
+                    <Ionicons name="copy-outline" size={16} color={colors.text} />
+                    <Text style={styles.actionBtnText}>{t('run_copy')}</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={[styles.actionBtn, styles.actionBtnPrimary]} onPress={handleOpen}>
+                    <Ionicons name="open-outline" size={16} color="white" />
+                    <Text style={[styles.actionBtnText, { color: 'white' }]}>{t('run_open_in_expo_go')}</Text>
+                  </TouchableOpacity>
+                </View>
+              </>
+            )}
+
+            {isFailed && (
+              <>
+                <Ionicons name="close-circle" size={40} color={colors.error} style={{ marginBottom: spacing.sm }} />
+                <Text style={styles.stageLabel}>{t('run_problem_occurred')}</Text>
+                <ScrollView style={styles.errorScroll}>
+                  <Text style={styles.message}>{message}</Text>
+                </ScrollView>
+              </>
+            )}
+          </ScrollView>
 
           <TouchableOpacity style={styles.closeBtn} onPress={onClose}>
             <Text style={styles.closeBtnText}>{isRunning ? t('common_cancel') : t('run_close')}</Text>
@@ -109,11 +125,19 @@ const styles = StyleSheet.create({
   card: {
     width: '100%',
     maxWidth: 340,
+    maxHeight: '90%',
     backgroundColor: colors.surface,
     borderRadius: radius.xl,
     borderWidth: 1,
     borderColor: colors.border,
     padding: spacing.xl,
+    alignItems: 'stretch',
+  },
+  contentScroll: {
+    width: '100%',
+    flexShrink: 1,
+  },
+  contentContainer: {
     alignItems: 'center',
   },
   stageLabel: {
@@ -139,7 +163,22 @@ const styles = StyleSheet.create({
     fontFamily: fonts.code,
     fontSize: 12,
     textAlign: 'center',
-    marginBottom: spacing.lg,
+    marginBottom: spacing.md,
+  },
+  qrHint: {
+    color: colors.textMuted,
+    fontFamily: fonts.ui,
+    fontSize: 12,
+    textAlign: 'center',
+    marginTop: spacing.sm,
+    marginBottom: spacing.xs,
+  },
+  qrExpiry: {
+    color: colors.textFaint,
+    fontFamily: fonts.ui,
+    fontSize: 11,
+    textAlign: 'center',
+    marginBottom: spacing.md,
   },
   actionsRow: {
     flexDirection: 'row',
