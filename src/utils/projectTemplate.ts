@@ -78,16 +78,16 @@ export function buildProjectFileContents(
       web: 'expo start --web',
     },
     dependencies: {
-      expo: '~57.0.0',
-      'expo-status-bar': '~57.0.0',
-      react: '19.2.0',
-      'react-native': '0.86.3',
+      expo: '~58.1.4',
+      'expo-status-bar': '~58.0.6',
+      react: '19.3.0',
+      'react-native': '0.88.2',
     },
     ...(isTs
       ? {
           devDependencies: {
-            typescript: '~5.9.2',
-            '@types/react': '~19.2.0',
+            typescript: '~6.0.3',
+            '@types/react': '~19.3.0',
           },
         }
       : {}),
@@ -101,7 +101,6 @@ export function buildProjectFileContents(
       version: '1.0.0',
       orientation: 'portrait',
       userInterfaceStyle: 'automatic',
-      newArchEnabled: true,
       icon: './assets/icon.png',
       splash: {
         image: './assets/splash-icon.png',
